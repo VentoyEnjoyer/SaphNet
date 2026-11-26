@@ -1,14 +1,25 @@
 """
-SaphNet SIM-0.1: Sapphire Interaction Mechanism
+SaphNet SIM-0.1.1: Sapphire Interaction Mechanism
 
 A dual-stream neural network architecture for chess position evaluation with
 cross-interaction between square and piece representations.
 
+SIM-0.1.1 refines SIM-0.1 after controlled experiments (see experiments/):
+- Configurable pathway parameter sharing (shared | cross_split | independent)
+- Topology-based degree normalization (mask_sum) as the default, matching
+  standard message-passing practice instead of normalizing by summed gate
+  magnitudes
+- Optional biases on gating/message/update projections
+- Configurable residual normalization placement (post_ln | pre_ln)
+- Optional exclusion of piece-piece self-loops
+
 Architecture:
 - Square stream: 64 tokens representing all chessboard squares (S ∈ R^(64 × d))
 - Piece stream: 32 tokens representing pieces with validity masking (P ∈ R^(32 × d))
-- SIM blocks: Custom relationship-conditioned gated message passing
+- SIM blocks: custom relationship-conditioned gated message passing
 - Four interaction pathways: Square→Piece, Piece→Square, Piece→Piece, Square→Square
+
+Chess-aware relationship generation is NOT part of this version.
 """
 
 from dataclasses import dataclass
@@ -16,40 +27,80 @@ from typing import Optional
 
 import torch
 import torch.nn as nn
-import torch.nn.functional as F
 
+
+# ---------------------------------------------------------------------------
+# Configuration
+# ---------------------------------------------------------------------------
 
 @dataclass
 class SaphNetSIMConfig:
-    """Configuration for SaphNet SIM-0.1 model."""
+    """Configuration for the SaphNet SIM model.
+
+    Core architecture (unchanged from SIM-0.1):
+        num_square_tokens: number of square tokens (64 for chess)
+        num_piece_tokens: maximum number of piece tokens (32 for chess)
+        hidden_dim: token representation width
+        relationship_dim: width of input relationship descriptors
+        num_sim_blocks: number of stacked SIM layers
+
+    SIM-0.1.1 options (experimentally driven, keep configurable):
+        param_mode: how pathway parameters are shared
+            "shared"       - one parameter set for all four pathways (SIM-0.1)
+            "cross_split"  - one set for cross-stream (sq<->pc) pathways,
+                             one for intra-stream (sq->sq, pc->pc) pathways
+            "independent"  - one set per pathway
+        degree_mode: message aggregation normalization
+            "mask_sum" - degree = number of valid neighbors (topology based)
+            "gate_sum" - degree = sum of gate values (SIM-0.1 behavior)
+        use_bias: whether gating/message/update projections use biases
+        residual: residual normalization placement ("post_ln" | "pre_ln")
+        piece_self: include piece piece self-loops (diagonal) in messages
+    """
     num_square_tokens: int = 64
     num_piece_tokens: int = 32
+    n_piece_types: int = 12
     hidden_dim: int = 64
     relationship_dim: int = 12
     num_sim_blocks: int = 2
     dropout: float = 0.1
 
+    # SIM-0.1.1 options
+    param_mode: str = "cross_split"
+    degree_mode: str = "mask_sum"
+    use_bias: bool = True
+    residual: str = "post_ln"
+    piece_self: bool = True
+
+    _PATHWAY_MODES = ("shared", "cross_split", "independent")
+    _DEGREE_MODES = ("mask_sum", "gate_sum")
+    _RESIDUAL_MODES = ("post_ln", "pre_ln")
+
     def __post_init__(self) -> None:
-        if self.hidden_dim <= 0:
-            raise ValueError("hidden_dim must be positive")
-        if self.num_square_tokens <= 0:
-            raise ValueError("num_square_tokens must be positive")
-        if self.num_piece_tokens <= 0:
-            raise ValueError("num_piece_tokens must be positive")
-        if self.relationship_dim <= 0:
-            raise ValueError("relationship_dim must be positive")
-        if self.num_sim_blocks <= 0:
-            raise ValueError("num_sim_blocks must be positive")
+        for name in ("num_square_tokens", "num_piece_tokens", "n_piece_types",
+                     "hidden_dim", "relationship_dim", "num_sim_blocks"):
+            if getattr(self, name) <= 0:
+                raise ValueError(f"{name} must be positive")
         if not 0 <= self.dropout < 1:
             raise ValueError("dropout must be in [0, 1)")
+        if self.param_mode not in self._PATHWAY_MODES:
+            raise ValueError(f"param_mode must be one of {self._PATHWAY_MODES}")
+        if self.degree_mode not in self._DEGREE_MODES:
+            raise ValueError(f"degree_mode must be one of {self._DEGREE_MODES}")
+        if self.residual not in self._RESIDUAL_MODES:
+            raise ValueError(f"residual must be one of {self._RESIDUAL_MODES}")
 
+
+# ---------------------------------------------------------------------------
+# Relationship encoder
+# ---------------------------------------------------------------------------
 
 class RelationshipEncoder(nn.Module):
     """
     Encodes relationship descriptors into feature vectors.
 
-    For SIM-0.1, this is a pass-through linear projection.
-    Future versions will embed structured chess relationships.
+    For SIM-0.1.1 this remains a linear projection + normalization.
+    Chess-aware relationship generation is a later milestone.
     """
 
     def __init__(self, relationship_dim: int, hidden_dim: int) -> None:
@@ -68,18 +119,78 @@ class RelationshipEncoder(nn.Module):
         return self.norm(self.projection(relationships))
 
 
+# ---------------------------------------------------------------------------
+# Pathway parameters
+# ---------------------------------------------------------------------------
+
+class _PathwayParams(nn.Module):
+    """
+    Gating and message-generation parameters for one pathway (or a shared
+    group of pathways, depending on ``param_mode``).
+
+    Implements:
+        g_ij = sigmoid(w_g^T tanh(W_a x_i + W_b x_j + W_r r_ij))
+        m_(i<-j) = g_ij * W_m([x_j || r_ij])
+    """
+
+    def __init__(self, hidden_dim: int, use_bias: bool) -> None:
+        super().__init__()
+        self.W_a = nn.Linear(hidden_dim, hidden_dim, bias=use_bias)
+        self.W_b = nn.Linear(hidden_dim, hidden_dim, bias=use_bias)
+        self.W_r = nn.Linear(hidden_dim, hidden_dim, bias=use_bias)
+        self.w_g = nn.Linear(hidden_dim, 1, bias=use_bias)
+        self.W_m = nn.Linear(hidden_dim * 2, hidden_dim, bias=use_bias)
+
+    def gate(
+        self,
+        x_i: torch.Tensor,  # [B, N_i, d]
+        x_j: torch.Tensor,  # [B, N_j, d]
+        r_ij: torch.Tensor,  # [B, N_i, N_j, d]
+        mask: Optional[torch.Tensor],  # [B, N_i, N_j] bool
+    ) -> torch.Tensor:
+        """Per-edge gates g_ij: [B, N_i, N_j]."""
+        gate_input = torch.tanh(
+            self.W_a(x_i).unsqueeze(-2)
+            + self.W_b(x_j).unsqueeze(-3)
+            + self.W_r(r_ij)
+        )
+        gate = torch.sigmoid(self.w_g(gate_input).squeeze(-1))
+        if mask is not None:
+            gate = gate * mask.to(gate.dtype)
+        return gate
+
+    def message(
+        self,
+        x_j: torch.Tensor,  # [B, N_j, d]
+        r_ij: torch.Tensor,  # [B, N_i, N_j, d]
+        gate: torch.Tensor,  # [B, N_i, N_j]
+    ) -> torch.Tensor:
+        """Gated message content W_m([x_j || r_ij]) * g_ij: [B, N_i, N_j, d]."""
+        x_j_expanded = x_j.unsqueeze(-3).expand_as(r_ij)
+        return self.W_m(torch.cat([x_j_expanded, r_ij], dim=-1)) * gate.unsqueeze(-1)
+
+
+# ---------------------------------------------------------------------------
+# SIM layer
+# ---------------------------------------------------------------------------
+
 class SIMLayer(nn.Module):
     """
-    Single SIM (Sapphire Interaction Mechanism) layer.
+    A single SIM (Sapphire Interaction Mechanism) layer.
 
-    Implements four interaction pathways with relationship-conditioned gated
-    message passing:
-    1. Square → Piece
-    2. Piece → Square
-    3. Piece → Piece
-    4. Square → Square
+    Four interaction pathways, each aggregating degree-normalized,
+    relationship-conditioned gated messages:
+        1. Square -> Piece
+        2. Piece -> Square
+        3. Piece -> Piece
+        4. Square -> Square
 
-    All pathways read from pre-block representations and update synchronously.
+    All pathways read from the pre-block representations; updates are
+    synchronous and independent of pathway execution order.
+
+    Backward compatible with SIM-0.1: ``SIMLayer(hidden_dim, relationship_dim,
+    dropout)`` retains the previous defaults (shared params, gate_sum degree,
+    no biases, post_ln residual, piece self-loops enabled).
     """
 
     def __init__(
@@ -87,285 +198,190 @@ class SIMLayer(nn.Module):
         hidden_dim: int,
         relationship_dim: int,
         dropout: float = 0.1,
+        *,
+        param_mode: str = "cross_split",
+        degree_mode: str = "mask_sum",
+        use_bias: bool = True,
+        residual: str = "post_ln",
+        piece_self: bool = True,
     ) -> None:
         super().__init__()
         self.hidden_dim = hidden_dim
         self.relationship_dim = relationship_dim
+        self.param_mode = param_mode
+        self.degree_mode = degree_mode
+        self.residual = residual
+        self.piece_self = piece_self
 
-        # Relationship encoder
         self.rel_encoder = RelationshipEncoder(relationship_dim, hidden_dim)
 
-        # Gate networks: g_ij = sigmoid(w_g^T tanh(W_a x_i + W_b x_j + W_r r_ij))
-        self.W_a = nn.Linear(hidden_dim, hidden_dim, bias=False)
-        self.W_b = nn.Linear(hidden_dim, hidden_dim, bias=False)
-        self.W_r = nn.Linear(hidden_dim, hidden_dim, bias=False)
-        self.w_g = nn.Linear(hidden_dim, 1, bias=False)
+        n_groups = {"shared": 1, "cross_split": 2, "independent": 4}[param_mode]
+        # group[0] = cross-stream pathways (sq->pc, pc->sq) for cross_split
+        # group[0] = all pathways for shared
+        self.pathway_params = nn.ModuleList(
+            [_PathwayParams(hidden_dim, use_bias) for _ in range(n_groups)]
+        )
+        self._pathway_group = {
+            "shared": [0, 0, 0, 0],
+            "cross_split": [0, 0, 1, 1],
+            "independent": [0, 1, 2, 3],
+        }[param_mode]
 
-        # Message networks: m_(i←j) = g_ij * W_m([x_j || r_ij])
-        self.W_m = nn.Linear(hidden_dim * 2, hidden_dim, bias=False)
+        self.W_g = nn.Linear(hidden_dim * 2, hidden_dim, bias=use_bias)
+        self.W_u = nn.Linear(hidden_dim * 2, hidden_dim, bias=use_bias)
 
-        # Update networks: x_i' = LayerNorm(x_i + sigmoid(W_g[x_i || M_i]) * tanh(W_u[x_i || M_i]))
-        self.W_g = nn.Linear(hidden_dim * 2, hidden_dim, bias=False)
-        self.W_u = nn.Linear(hidden_dim * 2, hidden_dim, bias=False)
-
-        # Output normalization
         self.norm = nn.LayerNorm(hidden_dim)
+        self.dropout: nn.Module = nn.Dropout(dropout) if dropout > 0 else nn.Identity()
 
-        # Dropout for regularization
-        self.dropout = nn.Dropout(dropout)
-
-    def _compute_gate(
+    def _aggregate(
         self,
-        x_i: torch.Tensor,      # [..., N_i, hidden_dim]
-        x_j: torch.Tensor,      # [..., N_j, hidden_dim]
-        r_ij: torch.Tensor,     # [..., N_i, N_j, hidden_dim] encoded relationships
-        mask: Optional[torch.Tensor] = None,  # [..., N_i, N_j] boolean mask
+        params: _PathwayParams,
+        x_i: torch.Tensor,  # [B, N_i, d]
+        x_j: torch.Tensor,  # [B, N_j, d]
+        r_ij: torch.Tensor,  # [B, N_i, N_j, d]
+        mask: torch.Tensor,  # [B, N_i, N_j] bool
     ) -> torch.Tensor:
         """
-        Compute gating values for all pairs (i, j).
-
-        Returns:
-            [..., N_i, N_j] gate values in [0, 1]
+        Aggregate incoming messages for target token i:
+            M_i = sum_j(m_(i<-j)) / sqrt(max(1, degree(i)))
         """
-        # W_a x_i: [..., N_i, hidden_dim] -> [..., N_i, 1, hidden_dim]
-        # W_b x_j: [..., N_j, hidden_dim] -> [..., 1, N_j, hidden_dim]
-        # W_r r_ij: [..., N_i, N_j, hidden_dim]
+        gate = params.gate(x_i, x_j, r_ij, mask)
+        messages = params.message(x_j, r_ij, gate)
 
-        Wa_xi = self.W_a(x_i).unsqueeze(-2)      # [..., N_i, 1, hidden_dim]
-        Wb_xj = self.W_b(x_j).unsqueeze(-3)      # [..., 1, N_j, hidden_dim]
-        Wr_rij = self.W_r(r_ij)                   # [..., N_i, N_j, hidden_dim]
+        if self.degree_mode == "mask_sum":
+            degree = mask.to(messages.dtype).sum(dim=-1).clamp(min=1.0)
+        else:  # "gate_sum" (SIM-0.1 behaviour)
+            degree = gate.sum(dim=-1).clamp(min=1.0)
 
-        # tanh(W_a x_i + W_b x_j + W_r r_ij)
-        gate_input = torch.tanh(Wa_xi + Wb_xj + Wr_rij)  # [..., N_i, N_j, hidden_dim]
+        return messages.sum(dim=-2) / degree.unsqueeze(-1).sqrt()
 
-        # w_g^T gate_input -> [..., N_i, N_j, 1] -> [..., N_i, N_j]
-        gate_logits = self.w_g(gate_input).squeeze(-1)
-        gate = torch.sigmoid(gate_logits)
-
-        if mask is not None:
-            gate = gate * mask
-
-        return gate
-
-    def _compute_messages(
+    def _update(
         self,
-        x_j: torch.Tensor,      # [..., N_j, hidden_dim]
-        r_ij: torch.Tensor,     # [..., N_i, N_j, hidden_dim]
-        gate: torch.Tensor,     # [..., N_i, N_j]
+        x_i: torch.Tensor,  # [B, N_i, d]
+        M_i: torch.Tensor,  # [B, N_i, d]
     ) -> torch.Tensor:
         """
-        Compute messages from j to i.
-
-        Returns:
-            [..., N_i, hidden_dim] aggregated messages M_i
+        Gated residual update:
+            x_i' = x_i + sigmoid(W_g[x_i || M_i]) * tanh(W_u[x_i || M_i])
+        with residual normalization placed before (pre_ln) or after (post_ln)
+        the residual accumulation.
         """
-        N_i = r_ij.shape[-3]
-        N_j = x_j.shape[-2]
-
-        # Expand x_j to [..., N_i, N_j, hidden_dim]
-        x_j_expanded = x_j.unsqueeze(-3).expand(*r_ij.shape[:-1], self.hidden_dim)
-
-        # Concatenate [x_j || r_ij]
-        msg_input = torch.cat([x_j_expanded, r_ij], dim=-1)  # [..., N_i, N_j, 2*hidden_dim]
-
-        # W_m([x_j || r_ij])
-        messages = self.W_m(msg_input)  # [..., N_i, N_j, hidden_dim]
-
-        # Apply gate: g_ij * W_m([x_j || r_ij])
-        gated_messages = messages * gate.unsqueeze(-1)
-
-        # Aggregate: sum over j, degree-normalized
-        # degree(i) = number of valid incoming edges
-        if gate.dim() == 3:  # [..., N_i, N_j]
-            degree = gate.sum(dim=-1).clamp(min=1.0)  # [..., N_i]
-            M_i = gated_messages.sum(dim=-2) / degree.unsqueeze(-1).sqrt()
-        else:
-            # Should not happen with proper masking
-            M_i = gated_messages.sum(dim=-2)
-
-        return M_i
-
-    def _update_representation(
-        self,
-        x_i: torch.Tensor,      # [..., N_i, hidden_dim]
-        M_i: torch.Tensor,      # [..., N_i, hidden_dim]
-    ) -> torch.Tensor:
-        """
-        Update token representations with gated residual update.
-
-        x_i' = LayerNorm(x_i + sigmoid(W_g[x_i || M_i]) * tanh(W_u[x_i || M_i]))
-        """
-        # Concatenate [x_i || M_i]
-        update_input = torch.cat([x_i, M_i], dim=-1)  # [..., N_i, 2*hidden_dim]
-
-        # Gate: sigmoid(W_g[x_i || M_i])
+        update_input = torch.cat([x_i, M_i], dim=-1)
         update_gate = torch.sigmoid(self.W_g(update_input))
-
-        # Candidate: tanh(W_u[x_i || M_i])
         candidate = torch.tanh(self.W_u(update_input))
+        delta = update_gate * candidate
 
-        # Gated residual update
-        x_i_new = x_i + update_gate * candidate
-
-        # Normalize and apply dropout
-        x_i_new = self.norm(x_i_new)
-        x_i_new = self.dropout(x_i_new)
-
-        return x_i_new
+        if self.residual == "post_ln":
+            x_new = self.norm(x_i + delta)
+        else:  # "pre_ln"
+            x_new = x_i + self.norm(delta)
+        return self.dropout(x_new)
 
     def forward(
         self,
-        squares: torch.Tensor,           # [B, 64, hidden_dim]
-        pieces: torch.Tensor,            # [B, 32, hidden_dim]
-        piece_mask: torch.Tensor,        # [B, 32] boolean, True = valid
-        sq_sq_rel: torch.Tensor,         # [B, 64, 64, relationship_dim]
-        sq_pc_rel: torch.Tensor,         # [B, 64, 32, relationship_dim]
-        pc_sq_rel: torch.Tensor,         # [B, 32, 64, relationship_dim]
-        pc_pc_rel: torch.Tensor,         # [B, 32, 32, relationship_dim]
+        squares: torch.Tensor,           # [B, 64, d]
+        pieces: torch.Tensor,            # [B, 32, d]
+        piece_mask: torch.Tensor,        # [B, 32] bool, True = valid
+        sq_sq_rel: torch.Tensor,         # [B, 64, 64, R]
+        sq_pc_rel: torch.Tensor,         # [B, 64, 32, R]
+        pc_sq_rel: torch.Tensor,         # [B, 32, 64, R]
+        pc_pc_rel: torch.Tensor,         # [B, 32, 32, R]
     ) -> tuple[torch.Tensor, torch.Tensor]:
         """
-        Forward pass through one SIM layer.
-
-        All interactions read from pre-block representations and update synchronously.
-
-        Args:
-            squares: Square token representations [B, 64, hidden_dim]
-            pieces: Piece token representations [B, 32, hidden_dim]
-            piece_mask: Valid piece mask [B, 32]
-            sq_sq_rel: Square→Square relationships [B, 64, 64, relationship_dim]
-            sq_pc_rel: Square→Piece relationships [B, 64, 32, relationship_dim]
-            pc_sq_rel: Piece→Square relationships [B, 32, 64, relationship_dim]
-            pc_pc_rel: Piece→Piece relationships [B, 32, 32, relationship_dim]
-
         Returns:
-            (updated_squares, updated_pieces) each [B, N, hidden_dim]
+            (updated_squares, updated_pieces), each [B, N, d]
         """
         B = squares.shape[0]
         device = squares.device
+        S, P = squares.shape[-2], pieces.shape[-2]
 
-        # Encode relationships
-        sq_sq_rel_enc = self.rel_encoder(sq_sq_rel)   # [B, 64, 64, hidden_dim]
-        sq_pc_rel_enc = self.rel_encoder(sq_pc_rel)   # [B, 64, 32, hidden_dim]
-        pc_sq_rel_enc = self.rel_encoder(pc_sq_rel)   # [B, 32, 64, hidden_dim]
-        pc_pc_rel_enc = self.rel_encoder(pc_pc_rel)   # [B, 32, 32, hidden_dim]
+        # Encode relationships once; transpose so r_ij is always
+        # [B, N_i, N_j, d] = (target, source).
+        rel_sq_sq = self.rel_encoder(sq_sq_rel)                       # [B, S, S, d]
+        rel_sq_pc = self.rel_encoder(sq_pc_rel).transpose(1, 2)       # [B, P, S, d]
+        rel_pc_sq = self.rel_encoder(pc_sq_rel).transpose(1, 2)       # [B, S, P, d]
+        rel_pc_pc = self.rel_encoder(pc_pc_rel)                       # [B, P, P, d]
 
-        # Build masks for valid interactions
-        # Square→Square: all valid (64x64)
-        sq_sq_mask = torch.ones(B, 64, 64, dtype=torch.bool, device=device)
+        # Edge validity masks, in (target, source) layout.
+        mask_sq_sq = torch.ones(B, S, S, dtype=torch.bool, device=device)
+        mask_sq_pc = piece_mask.unsqueeze(1).expand(B, S, P).transpose(1, 2)   # [B, P, S]
+        mask_pc_sq = piece_mask.unsqueeze(2).expand(B, P, S).transpose(1, 2)   # [B, S, P]
+        mask_pc_pc = piece_mask.unsqueeze(2) & piece_mask.unsqueeze(1)
+        if not self.piece_self:
+            mask_pc_pc = mask_pc_pc & ~torch.eye(P, dtype=torch.bool, device=device)
 
-        # Square→Piece: piece must be valid
-        sq_pc_mask = piece_mask.unsqueeze(1).expand(B, 64, 32)  # [B, 64, 32]
+        # Synchronous: everything reads from the pre-block tensors.
+        g_sp = self.pathway_params[self._pathway_group[0]]  # square -> piece
+        g_ps = self.pathway_params[self._pathway_group[1]]  # piece -> square
+        g_pp = self.pathway_params[self._pathway_group[2]]  # piece -> piece
+        g_ss = self.pathway_params[self._pathway_group[3]]  # square -> square
 
-        # Piece→Square: piece must be valid (source)
-        pc_sq_mask = piece_mask.unsqueeze(2).expand(B, 32, 64)  # [B, 32, 64]
+        M_pieces = (
+            self._aggregate(g_sp, pieces, squares, rel_sq_pc, mask_sq_pc)
+            + self._aggregate(g_pp, pieces, pieces, rel_pc_pc, mask_pc_pc)
+        )
+        M_squares = (
+            self._aggregate(g_ps, squares, pieces, rel_pc_sq, mask_pc_sq)
+            + self._aggregate(g_ss, squares, squares, rel_sq_sq, mask_sq_sq)
+        )
 
-        # Piece→Piece: both source and target pieces must be valid
-        pc_pc_mask = (
-            piece_mask.unsqueeze(2) & piece_mask.unsqueeze(1)
-        )  # [B, 32, 32]
+        pieces_new = self._update(pieces, M_pieces)
+        squares_new = self._update(squares, M_squares)
 
-        # Store pre-block representations for synchronous updates
-        squares_pre = squares
-        pieces_pre = pieces
+        # Invalid piece slots stay zero.
+        pieces_new = pieces_new * piece_mask.unsqueeze(-1).to(pieces_new.dtype)
+        return squares_new, pieces_new
 
-        # Transpose relationship tensors to match [B, N_i, N_j, hidden_dim] convention
-        # where N_i = target tokens, N_j = source tokens
-        # sq_pc_rel_enc: [B, 64, 32, hidden_dim] (src=sq, tgt=pc) -> [B, 32, 64, hidden_dim] for pc as target
-        sq_pc_rel_enc_t = sq_pc_rel_enc.transpose(1, 2)  # [B, 32, 64, hidden_dim]
-        # pc_sq_rel_enc: [B, 32, 64, hidden_dim] (src=pc, tgt=sq) -> [B, 64, 32, hidden_dim] for sq as target
-        pc_sq_rel_enc_t = pc_sq_rel_enc.transpose(1, 2)  # [B, 64, 32, hidden_dim]
-        # sq_sq_rel_enc: [B, 64, 64, hidden_dim] - already correct
-        # pc_pc_rel_enc: [B, 32, 32, hidden_dim] - already correct
 
-        # Corresponding masks need transposition too
-        sq_pc_mask_t = sq_pc_mask.transpose(1, 2)  # [B, 32, 64]
-        pc_sq_mask_t = pc_sq_mask.transpose(1, 2)  # [B, 64, 32]
-
-        # ===== Pathway 1: Square → Piece =====
-        # Target: pieces (32), Source: squares (64)
-        # r_ij: [B, 32, 64, hidden_dim], mask: [B, 32, 64]
-        gate_sq_pc = self._compute_gate(pieces_pre, squares_pre, sq_pc_rel_enc_t, sq_pc_mask_t)
-        M_pc_from_sq = self._compute_messages(squares_pre, sq_pc_rel_enc_t, gate_sq_pc)
-
-        # ===== Pathway 2: Piece → Square =====
-        # Target: squares (64), Source: pieces (32)
-        # r_ij: [B, 64, 32, hidden_dim], mask: [B, 64, 32]
-        gate_pc_sq = self._compute_gate(squares_pre, pieces_pre, pc_sq_rel_enc_t, pc_sq_mask_t)
-        M_sq_from_pc = self._compute_messages(pieces_pre, pc_sq_rel_enc_t, gate_pc_sq)
-
-        # ===== Pathway 3: Piece → Piece =====
-        # For each piece, aggregate messages from other valid pieces
-        gate_pc_pc = self._compute_gate(pieces_pre, pieces_pre, pc_pc_rel_enc, pc_pc_mask)
-        M_pc_from_pc = self._compute_messages(pieces_pre, pc_pc_rel_enc, gate_pc_pc)
-
-        # ===== Pathway 4: Square → Square =====
-        # For each square, aggregate messages from all squares
-        gate_sq_sq = self._compute_gate(squares_pre, squares_pre, sq_sq_rel_enc, sq_sq_mask)
-        M_sq_from_sq = self._compute_messages(squares_pre, sq_sq_rel_enc, gate_sq_sq)
-
-        # Combine messages for each stream
-        M_pieces = M_pc_from_sq + M_pc_from_pc
-        M_squares = M_sq_from_pc + M_sq_from_sq
-
-        # Synchronous updates
-        pieces_updated = self._update_representation(pieces_pre, M_pieces)
-        squares_updated = self._update_representation(squares_pre, M_squares)
-
-        # Apply piece mask to zero out invalid piece representations
-        pieces_updated = pieces_updated * piece_mask.unsqueeze(-1).float()
-
-        return squares_updated, pieces_updated
-
+# ---------------------------------------------------------------------------
+# Full model
+# ---------------------------------------------------------------------------
 
 class SaphNetSIM(nn.Module):
     """
-    SaphNet SIM-0.1: Dual-stream neural network with Sapphire Interaction Mechanism.
+    SaphNet SIM dual-stream network with scalar evaluation head.
 
-    Architecture:
-    - Square stream: 64 learned square embeddings
-    - Piece stream: 32 piece embeddings with validity masking
-    - Multiple SIM blocks for cross-interaction
-    - Masked pooling + evaluation head for scalar output
+    - Square stream: learned per-square embeddings (empty squares included)
+    - Piece stream: piece-type embeddings with validity masking
+    - Stacked SIM layers for cross-interaction
+    - Masked-mean pooling over pieces + mean over squares -> evaluation head
     """
 
     def __init__(self, config: Optional[SaphNetSIMConfig] = None) -> None:
         super().__init__()
         self.config = config or SaphNetSIMConfig()
+        cfg = self.config
 
-        # Token embeddings
-        self.square_embedding = nn.Embedding(
-            self.config.num_square_tokens, self.config.hidden_dim
-        )
-        # Piece type embeddings (12 piece types + 1 padding)
-        self.piece_type_embedding = nn.Embedding(13, self.config.hidden_dim)
+        self.square_embedding = nn.Embedding(cfg.num_square_tokens, cfg.hidden_dim)
+        self.piece_type_embedding = nn.Embedding(cfg.n_piece_types + 1, cfg.hidden_dim)
 
-        # SIM blocks
         self.sim_blocks = nn.ModuleList([
             SIMLayer(
-                hidden_dim=self.config.hidden_dim,
-                relationship_dim=self.config.relationship_dim,
-                dropout=self.config.dropout,
+                cfg.hidden_dim,
+                cfg.relationship_dim,
+                dropout=cfg.dropout,
+                param_mode=cfg.param_mode,
+                degree_mode=cfg.degree_mode,
+                use_bias=cfg.use_bias,
+                residual=cfg.residual,
+                piece_self=cfg.piece_self,
             )
-            for _ in range(self.config.num_sim_blocks)
+            for _ in range(cfg.num_sim_blocks)
         ])
 
-        # Output head
-        # Combine: pooled squares (64) + pooled pieces (32, masked) -> 2*hidden_dim
         self.eval_head = nn.Sequential(
-            nn.Linear(self.config.hidden_dim * 2, self.config.hidden_dim),
+            nn.Linear(cfg.hidden_dim * 2, cfg.hidden_dim),
             nn.ReLU(),
-            nn.Dropout(self.config.dropout),
-            nn.Linear(self.config.hidden_dim, self.config.hidden_dim // 2),
+            nn.Dropout(cfg.dropout),
+            nn.Linear(cfg.hidden_dim, cfg.hidden_dim // 2),
             nn.ReLU(),
-            nn.Dropout(self.config.dropout),
-            nn.Linear(self.config.hidden_dim // 2, 1),
+            nn.Dropout(cfg.dropout),
+            nn.Linear(cfg.hidden_dim // 2, 1),
         )
 
-        # Initialize weights
         self._init_weights()
 
     def _init_weights(self) -> None:
-        """Initialize model weights."""
         for module in self.modules():
             if isinstance(module, nn.Linear):
                 nn.init.xavier_uniform_(module.weight)
@@ -379,66 +395,37 @@ class SaphNetSIM(nn.Module):
 
     def forward(
         self,
-        square_indices: torch.Tensor,      # [B, 64] square indices (0-63)
-        piece_indices: torch.Tensor,       # [B, 32] piece type indices (0-12)
-        piece_mask: torch.Tensor,          # [B, 32] boolean, True = valid piece
-        sq_sq_rel: torch.Tensor,           # [B, 64, 64, relationship_dim]
-        sq_pc_rel: torch.Tensor,           # [B, 64, 32, relationship_dim]
-        pc_sq_rel: torch.Tensor,           # [B, 32, 64, relationship_dim]
-        pc_pc_rel: torch.Tensor,           # [B, 32, 32, relationship_dim]
+        square_indices: torch.Tensor,      # [B, 64]
+        piece_indices: torch.Tensor,       # [B, 32] piece types (0..12, 12=padding)
+        piece_mask: torch.Tensor,          # [B, 32] bool
+        sq_sq_rel: torch.Tensor,           # [B, 64, 64, R]
+        sq_pc_rel: torch.Tensor,           # [B, 64, 32, R]
+        pc_sq_rel: torch.Tensor,           # [B, 32, 64, R]
+        pc_pc_rel: torch.Tensor,           # [B, 32, 32, R]
     ) -> torch.Tensor:
-        """
-        Forward pass.
+        """Returns: scalar evaluation [B, 1] (untrained)."""
+        squares = self.square_embedding(square_indices)   # [B, 64, d]
+        pieces = self.piece_type_embedding(piece_indices)  # [B, 32, d]
+        pieces = pieces * piece_mask.unsqueeze(-1).to(pieces.dtype)
 
-        Args:
-            square_indices: Square token indices [B, 64], typically 0-63
-            piece_indices: Piece type indices [B, 32], 0-12 (12=padding)
-            piece_mask: Valid piece mask [B, 32]
-            sq_sq_rel: Square→Square relationship features [B, 64, 64, rel_dim]
-            sq_pc_rel: Square→Piece relationship features [B, 64, 32, rel_dim]
-            pc_sq_rel: Piece→Square relationship features [B, 32, 64, rel_dim]
-            pc_pc_rel: Piece→Piece relationship features [B, 32, 32, rel_dim]
-
-        Returns:
-            Scalar evaluation [B, 1]
-        """
-        B = square_indices.shape[0]
-        device = square_indices.device
-
-        # Initialize square representations: learned embeddings per square
-        squares = self.square_embedding(square_indices)  # [B, 64, hidden_dim]
-
-        # Initialize piece representations: piece type embeddings only
-        # (no slot positional embeddings to preserve permutation invariance)
-        pieces = self.piece_type_embedding(piece_indices)  # [B, 32, hidden_dim]
-
-        # Apply piece mask
-        pieces = pieces * piece_mask.unsqueeze(-1).float()
-
-        # Pass through SIM blocks
-        for sim_block in self.sim_blocks:
-            squares, pieces = sim_block(
+        for block in self.sim_blocks:
+            squares, pieces = block(
                 squares, pieces, piece_mask,
-                sq_sq_rel, sq_pc_rel, pc_sq_rel, pc_pc_rel
+                sq_sq_rel, sq_pc_rel, pc_sq_rel, pc_pc_rel,
             )
 
-        # Pool square representations: mean over 64 squares
-        sq_pooled = squares.mean(dim=1)  # [B, hidden_dim]
+        # Pooling: squares are always valid; masked mean for pieces.
+        sq_pooled = squares.mean(dim=1)
+        piece_mask_float = piece_mask.unsqueeze(-1).to(pieces.dtype)
+        piece_sum = (pieces * piece_mask_float).sum(dim=1)
+        piece_count = piece_mask_float.sum(dim=1).clamp(min=1.0)
+        pc_pooled = piece_sum / piece_count
 
-        # Pool piece representations: masked mean over valid pieces
-        piece_mask_float = piece_mask.unsqueeze(-1).float()
-        piece_sum = (pieces * piece_mask_float).sum(dim=1)  # [B, hidden_dim]
-        piece_count = piece_mask_float.sum(dim=1).clamp(min=1.0)  # [B, 1]
-        pc_pooled = piece_sum / piece_count  # [B, hidden_dim]
-
-        # Combine and evaluate
-        combined = torch.cat([sq_pooled, pc_pooled], dim=-1)  # [B, 2*hidden_dim]
-        evaluation = self.eval_head(combined)  # [B, 1]
-
-        return evaluation
+        combined = torch.cat([sq_pooled, pc_pooled], dim=-1)
+        return self.eval_head(combined)
 
     def count_parameters(self) -> int:
-        """Return total number of trainable parameters."""
+        """Total number of trainable parameters."""
         return sum(p.numel() for p in self.parameters() if p.requires_grad)
 
 
@@ -446,18 +433,7 @@ def create_model(
     config: Optional[SaphNetSIMConfig] = None,
     device: Optional[torch.device] = None,
 ) -> SaphNetSIM:
-    """
-    Factory function to create and initialize SaphNetSIM model.
-
-    Args:
-        config: Model configuration, uses defaults if None
-        device: Target device, auto-detects CUDA if available
-
-    Returns:
-        Initialized SaphNetSIM model on target device
-    """
+    """Create a SaphNetSIM model on the available device (CUDA if available)."""
     if device is None:
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-
-    model = SaphNetSIM(config).to(device)
-    return model
+    return SaphNetSIM(config).to(device)

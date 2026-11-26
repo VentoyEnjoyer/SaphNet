@@ -1,0 +1,6 @@
+Device: cuda
+Synthetic task: target mean=-0.0288 std=0.1148 (baseline MSE of constant prediction = 0.01317)
+train=256 val=64
+
+Variant comparison (3 seeds each):
+  shared  bias=F post gate   params=  52,177  final_val=0.03133±0.00163  best_val=0.02169  t=199.4s

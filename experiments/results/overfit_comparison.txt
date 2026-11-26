@@ -1,0 +1,9 @@
+Overfit to one batch (batch=64, steps=300, lr=3e-3) on cuda
+variant                     start loss  final loss   time s  status
+shared  bias=F post gate       0.05773    0.000006     70.0  OVERFITS
+shared  bias=T post mask       0.03773    0.000001     72.1  OVERFITS
+cross   bias=T post mask       0.09460    0.000020     71.5  OVERFITS
+indep   bias=T post mask       0.05537    0.000001     71.3  OVERFITS
+indep   bias=T post gate       0.05259    0.000000     71.7  OVERFITS
+indep   bias=T pre  mask       0.07304    0.000009     71.6  OVERFITS
+exit=0
