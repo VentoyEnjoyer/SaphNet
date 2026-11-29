@@ -4,11 +4,56 @@
 
 **SaphNet** (Sapphire Network) is the original neural network architecture for the **Alpine** chess engine. It is designed from the ground up as a dual-stream architecture with a custom interaction mechanism called **SIM** (Sapphire Interaction Mechanism).
 
-This is an **experimental prototype (SIM-0.1.1)**. It does not play chess, produce meaningful evaluations, or incorporate chess knowledge beyond the structural priors encoded in its architecture. Its defaults reproduce SIM-0.1 behavior exactly (91,329 parameters); the added options are validated, configurable variants rather than automatic improvements — see the `experiments/` directory for the measurements behind every choice.
+This is an **experimental prototype (SIM-0.2)**. It does not play chess, produce meaningful evaluations, or claim chess playing strength. SIM-0.2 adds **chess-aware relationship generation** (in `SaphNet/chess/`) on top of the SIM-0.1.1 architecture; the network itself is still untrained and its defaults are unchanged (see `experiments/` for the measurements behind every architectural choice).
+
+> **Requires python-chess** for chess-aware descriptors:
+> `pip install chess` (installed at version 1.11.2 in the project venv).
 
 ---
 
-## SIM-0.1.1 configuration options
+## Chess-aware relationship descriptors (SIM-0.2)
+
+`SaphNet/chess/` derives real chess relationships from positions with
+python-chess and returns them in SIM's exact input contract:
+
+```
+chess.Board -> SaphNet/chess/relationships.py -> sq_sq_rel, sq_pc_rel,
+                                                 pc_sq_rel, pc_pc_rel, ...
+```
+
+| Descriptor family | channels |
+|-------------------|----------|
+| Occupancy (STM/opponent, empty squares kept) | 0-1 |
+| Attacks (geometric, pawn/knight/slider classified) | 2-6 |
+| Defense (defended pieces, attacker/defender counts) | 7, 15-18 |
+| Alignment (rank/file/diagonal, adjacency, distance) | 8-14, 30 |
+| Square control (STM/opponent, contested) | 15-16, 31 |
+| Pawn structure (passed/isolated/doubled/connected/backward, **both colours**) | 19-23, 32-36 |
+| King safety (king zone, open file/diagonal, castling) | 24-29 |
+
+The full 37-channel reference is in
+[`SaphNet/chess/README.md`](chess/README.md).
+
+**Attacks are geometric, not legality-based** — pinned pieces attack squares
+they may not legally move to (verified against python-chess in the tests).
+
+Chess models are built with a matching descriptor width:
+
+```python
+from SaphNet.training.saphnet_sim import SaphNetSIM, SaphNetSIMConfig
+from SaphNet.chess import RELATIONSHIP_DIM, build_inputs, sample_positions
+
+model = SaphNetSIM(SaphNetSIMConfig(relationship_dim=RELATIONSHIP_DIM))  # 37
+data = build_inputs(sample_positions(seed=1, n_positions=16, max_ply=60))
+evaluation = model(**vars(data))          # [16, 1] untrained scalar
+```
+
+A width mismatch raises an explicit `ValueError` naming the expected
+dimension.
+
+---
+
+## SIM-0.1.1 configuration options (unchanged by SIM-0.2)
 
 `SaphNetSIMConfig` gained five experiment-driven options. Defaults keep
 SIM-0.1 parity:
@@ -150,7 +195,9 @@ python -m pytest Tests/ --cov=SaphNet.training --cov-report=term-missing
 
 ## Test Suite
 
-The test suite (`Tests/test_saphnet_sim.py`, 73 tests) validates:
+The test suite (131 tests) validates:
+
+`Tests/test_saphnet_sim.py` (73 tests):
 
 | Test Category | Description |
 |---------------|-------------|
@@ -172,23 +219,40 @@ The test suite (`Tests/test_saphnet_sim.py`, 73 tests) validates:
 | **Overfit Capacity** | Model drives one batch's loss down by >100x in 80 steps |
 | **CUDA** | Forward/backward on GPU (if available) |
 
+`Tests/test_chess_relationships.py` (58 tests):
+
+| Test Category | Description |
+|---------------|-------------|
+| **Tensor Contract** | Shapes, dtypes, 0/1 flag values, canonical slot order, padding zeroing |
+| **Attacks vs Legal Moves** | Pinned pieces attack squares they cannot move to; attack maps match python-chess square-for-square on random real positions; stalemate attacked squares |
+| **Attack Geometry** | Pawn, knight, slider (blocked + open) all verified |
+| **Alignment** | rank/file/diagonal, broadcast to piece-slot targets |
+| **Defense** | Defender counts match python-chess; defended/undefended pieces |
+| **Square Control** | STM/opponent control, contested squares, centrality |
+| **Pawn Structure** | passed / isolated / doubled / connected / backward, for BOTH colours |
+| **King Safety** | King zone (incl. turn-flip), open file/diagonal, castling rights |
+| **Check / Mate** | Attack channels detect check; back-rank mate position |
+| **Colour Symmetry** | Mirror swaps colour classes; attack map preserved |
+| **Determinism / CUDA** | Bitwise determinism, CPU/CUDA tensor equality |
+| **SIM Integration** | Forward, gradient flow, explicit shape-mismatch error |
+
 **Do not weaken tests to make them pass.** If tests fail, the implementation is incorrect.
 
 ---
 
-## Current Limitations (SIM-0.1.1)
+## Current Limitations (SIM-0.2)
 
 | Limitation | Status |
 |------------|--------|
-| No chess-aware relationship generation | Planned for SIM-0.2 |
-| No training loop or dataset | Later milestone |
-| No FEN parsing or position encoding | Later milestone |
+| Untrained network, no playing strength | By design for the prototype |
+| No training loop or dataset pipeline | Later milestone |
 | No Stockfish supervision | Later milestone |
+| Move legality / en passant / clock not encoded | Future descriptor work |
+| Search-level feature generation too slow (~13 ms/position, CPU) | Caching + GPU generation at SIM-0.3 |
+| Parameter-mode evidence is synthetic-task only | Chess-specific re-comparison in `experiments/exp_chess_task.py` |
 | No incremental/NNUE-style updates | Not planned (different paradigm) |
 | No C++ inference engine | Later milestone |
 | No UCI/BCI integration | Separate components |
-| Untrained random weights | By design for prototype |
-| Synthetic-task evidence only | Pathway-specific gains could not be probed until chess relationships exist; re-test `param_mode` at SIM-0.3 |
 
 ---
 
@@ -219,13 +283,14 @@ Tests/
 └── __init__.py
 experiments/                # Controlled comparison experiments
 ├── variants.py             # Parameterized SIM layer for A/B testing
-├── dataset.py             # Synthetic cross-stream affinity task
+├── dataset.py              # Synthetic cross-stream affinity task
 ├── exp_structural.py       # gradcheck / normalization / depth / determinism
 ├── exp_overfit.py          # Overfit-to-one-batch capacity
 ├── exp_train.py            # Variant training comparison
 ├── exp_train_round3.py     # One-option-at-a-time isolation sweep
 ├── exp_control.py          # Task-learnability control
 ├── exp_bench.py            # CPU/CUDA benchmarks
+├── exp_chess_task.py       # SIM-0.2 real-position learning experiment
 └── results/                # Measured outputs and interpretation
 ```
 

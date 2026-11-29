@@ -418,6 +418,7 @@ class SaphNetSIM(nn.Module):
         pc_pc_rel: torch.Tensor,           # [B, 32, 32, R]
     ) -> torch.Tensor:
         """Returns: scalar evaluation [B, 1] (untrained)."""
+        self._validate_relationship_dims(sq_sq_rel, sq_pc_rel, pc_sq_rel, pc_pc_rel)
         squares = self.square_embedding(square_indices)   # [B, 64, d]
         pieces = self.piece_type_embedding(piece_indices)  # [B, 32, d]
         pieces = pieces * piece_mask.unsqueeze(-1).to(pieces.dtype)
@@ -437,6 +438,20 @@ class SaphNetSIM(nn.Module):
 
         combined = torch.cat([sq_pooled, pc_pooled], dim=-1)
         return self.eval_head(combined)
+
+    def _validate_relationship_dims(self, sq_sq_rel, sq_pc_rel, pc_sq_rel,
+                                    pc_pc_rel) -> None:
+        """Fail early with an actionable message on a descriptor-width mismatch."""
+        from SaphNet.chess.descriptors import RELATIONSHIP_DIM as CHESS_R
+        expected = self.config.relationship_dim
+        for name, tensor in (("sq_sq_rel", sq_sq_rel), ("sq_pc_rel", sq_pc_rel),
+                             ("pc_sq_rel", pc_sq_rel), ("pc_pc_rel", pc_pc_rel)):
+            if tensor.shape[-1] != expected:
+                raise ValueError(
+                    f"{name} has {tensor.shape[-1]} relationship channels but the "
+                    f"model was configured with relationship_dim={expected}. "
+                    f"Chess-aware descriptors use relationship_dim={CHESS_R}."
+                )
 
     def count_parameters(self) -> int:
         """Total number of trainable parameters."""

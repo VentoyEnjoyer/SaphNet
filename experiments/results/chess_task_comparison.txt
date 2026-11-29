@@ -1,0 +1,21 @@
+Device: cuda
+positions: 512 train / 128 val | feature generation 6.2s total (12.0 ms/position)
+constant-prediction baseline val MSE = 0.40953
+
+  SIM + chess descriptors      seed=0 params=  94,529 final_train=0.00537 final_val=0.02093 best_val=0.01688
+  SIM + chess descriptors      seed=1 params=  94,529 final_train=0.00094 final_val=0.01566 best_val=0.01566
+
+  SIM + random descriptors     seed=0 params=  94,529 final_train=0.00034 final_val=0.01076 best_val=0.00946
+  SIM + random descriptors     seed=1 params=  94,529 final_train=0.00064 final_val=0.01298 best_val=0.01044
+
+  SIM + zeroed descriptors     seed=0 params=  94,529 final_train=0.00469 final_val=0.00388 best_val=0.00388
+  SIM + zeroed descriptors     seed=1 params=  94,529 final_train=0.00891 final_val=0.00804 best_val=0.00366
+
+  MLP baseline (piece counts)  seed=0 params=      13 final_train=0.00006 final_val=0.00006 best_val=0.00006
+  MLP baseline (piece counts)  seed=1 params=      13 final_train=0.00006 final_val=0.00007 best_val=0.00007
+
+Summary (mean over 2 seeds):
+  SIM + chess descriptors      val=0.01830 params=94,529 fwd=102.1ms f+b=235.6ms peak=2896MB
+  SIM + random descriptors     val=0.01187 params=94,529 fwd=101.8ms f+b=233.8ms peak=2896MB
+  SIM + zeroed descriptors     val=0.00596 params=94,529 fwd=101.1ms f+b=232.5ms peak=2896MB
+  MLP baseline (piece counts)  val=0.00007 params=13 fwd=0.0ms f+b=0.2ms peak=904MB

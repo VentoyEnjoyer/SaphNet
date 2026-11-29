@@ -1,0 +1,20 @@
+Chess features: R=37, model d=64, blocks=2, batch=16
+
+Feature generation (uncached, CPU, 256 positions): 459.8 ms total -> 1.80 ms/position
+Feature generation (cached, same 256 positions): 78.5 ms total (17.1% of uncached)
+Batch count for B=16: 16
+
+Parameters (R=37): 94,529
+CPU forward:  171.1 ms/batch of 16 (10.69 ms/position)
+CPU fwd+bwd:  359.3 ms/batch
+
+CUDA forward: 25.86 ms/batch of 16 (1.62 ms/position)
+CUDA peak memory (forward, B=16): 120 MB
+CUDA fwd+bwd: 60.68 ms/batch
+CUDA peak memory (fwd+bwd, B=16): 529 MB
+
+Batch scaling (CUDA, peak fwd+bwd memory):
+  B=  8: peak     291 MB | fwd+bwd   31.49 ms (3.94 ms/position)
+  B= 16: peak     551 MB | fwd+bwd   60.56 ms (3.79 ms/position)
+  B= 32: peak    1070 MB | fwd+bwd  556.49 ms (17.39 ms/position)
+  B= 64: peak    2109 MB | fwd+bwd  234.39 ms (3.66 ms/position)

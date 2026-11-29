@@ -1,0 +1,13 @@
+Device: cuda
+positions: 384 train / 96 val
+  shared       params=  94,529 final_train=0.00146 final_val=0.02133 best_val=0.02133
+  shared       params=  94,529 final_train=0.00260 final_val=0.04575 best_val=0.04575
+  cross_split  params= 135,617 final_train=0.00406 final_val=0.03000 best_val=0.03000
+  cross_split  params= 135,617 final_train=0.00033 final_val=0.02047 best_val=0.02047
+  independent  params= 217,793 final_train=0.00499 final_val=0.02813 best_val=0.02191
+  independent  params= 217,793 final_train=0.00087 final_val=0.02516 best_val=0.02516
+
+Mean over 2 seeds:
+  shared       val=0.03354 best=0.03354 params=94,529
+  cross_split  val=0.02523 best=0.02523 params=135,617
+  independent  val=0.02665 best=0.02354 params=217,793
