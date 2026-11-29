@@ -4,7 +4,26 @@
 
 **SaphNet** (Sapphire Network) is the original neural network architecture for the **Alpine** chess engine. It is designed from the ground up as a dual-stream architecture with a custom interaction mechanism called **SIM** (Sapphire Interaction Mechanism).
 
-This is an **experimental prototype (SIM-0.1)**. It does not play chess, produce meaningful evaluations, or incorporate chess knowledge beyond the structural priors encoded in its architecture. It exists solely to validate that the proposed dual-stream, cross-interaction architecture can execute forward and backward passes correctly.
+This is an **experimental prototype (SIM-0.1.1)**. It does not play chess, produce meaningful evaluations, or incorporate chess knowledge beyond the structural priors encoded in its architecture. Its defaults reproduce SIM-0.1 behavior exactly (91,329 parameters); the added options are validated, configurable variants rather than automatic improvements — see the `experiments/` directory for the measurements behind every choice.
+
+---
+
+## SIM-0.1.1 configuration options
+
+`SaphNetSIMConfig` gained five experiment-driven options. Defaults keep
+SIM-0.1 parity:
+
+| option | values | default | measured outcome |
+|--------|--------|---------|------------------|
+| `param_mode` | `shared` \| `cross_split` \| `independent` | `shared` | Best val loss and cheapest parameterization on the controlled synthetic task |
+| `degree_mode` | `gate_sum` \| `mask_sum` | `gate_sum` | No measurable difference at the default config; `gate_sum` retained (equal or better in all comparisons) |
+| `use_bias` | bool | `False` | No measurable effect (578 extra params) |
+| `residual` | `post_ln` \| `pre_ln` | `post_ln` | Equal at default; clearly better than `pre_ln` in specialized configs |
+| `piece_self` | bool | `True` | Negligible effect; keeps all four pathways fully active |
+
+Every option remains available so alternatives can be re-tested once
+chess-aware relationships (SIM-0.2) make the four pathways semantically
+heterogeneous.
 
 ---
 
@@ -131,25 +150,33 @@ python -m pytest Tests/ --cov=SaphNet.training --cov-report=term-missing
 
 ## Test Suite
 
-The test suite (`Tests/test_saphnet_sim.py`) validates:
+The test suite (`Tests/test_saphnet_sim.py`, 73 tests) validates:
 
 | Test Category | Description |
 |---------------|-------------|
-| **Model Construction** | Instantiation, parameter count, factory function |
-| **Forward Pass** | Output shapes, finite values, various batch sizes |
-| **Backward Pass** | Gradient flow through all components |
-| **Masking** | Invalid piece tokens zeroed, all-masked case |
+| **Model Construction** | Instantiation, parameter count (incl. param-mode ordering), factory |
+| **Config Validation** | All option combinations and invalid-value rejection |
+| **SIM-0.1 Compatibility** | Legacy positional `SIMLayer(...)` signature; default parameter parity |
+| **Forward Pass** | Output shapes, finite values, every option combination |
+| **Backward Pass** | Gradient flow through blocks, embeddings, head, relationship encoder, all pathway groups |
+| **Numerical Gradients** | `torch.autograd.gradcheck` (float64) on 4 config combinations |
+| **Masking** | Invalid tokens zeroed in output AND gradient; masked type indices cannot influence output |
+| **Padding Index** | Explicit padding-row semantics (zero gradient for masked-only slots) |
 | **Sparse Relationships** | Zero/empty relationship graphs |
-| **Permutation Invariance** | Piece reordering with consistent graph permutation |
-| **NaN/Inf Propagation** | No NaN/Inf in forward or backward |
-| **Component Tests** | Individual SIMLayer, RelationshipEncoder |
+| **Empty Neighborhoods** | All-masked targets produce no division-by-zero (both degree modes) |
+| **Normalization Behavior** | `degree_mode` is wired and measurably different |
+| **Permutation Equivariance** | Forward and gradients, in eval mode and in train mode with dropout disabled |
+| **Determinism** | Bitwise-identical eval outputs; seeded model equality |
+| **NaN/Inf Propagation** | No NaN/Inf produced; input NaN is not silently swallowed |
+| **Depth Stability** | Gradients remain finite and non-vanishing at depths 1/2/4 |
+| **Overfit Capacity** | Model drives one batch's loss down by >100x in 80 steps |
 | **CUDA** | Forward/backward on GPU (if available) |
 
 **Do not weaken tests to make them pass.** If tests fail, the implementation is incorrect.
 
 ---
 
-## Current Limitations (SIM-0.1)
+## Current Limitations (SIM-0.1.1)
 
 | Limitation | Status |
 |------------|--------|
@@ -161,6 +188,7 @@ The test suite (`Tests/test_saphnet_sim.py`) validates:
 | No C++ inference engine | Later milestone |
 | No UCI/BCI integration | Separate components |
 | Untrained random weights | By design for prototype |
+| Synthetic-task evidence only | Pathway-specific gains could not be probed until chess relationships exist; re-test `param_mode` at SIM-0.3 |
 
 ---
 
@@ -185,11 +213,34 @@ SaphNet/
 │   └── __init__.py         # Package exports
 ├── dataset/                # Future: training datasets
 ├── export/                 # Future: exported models (ONNX, etc.)
-├── Tests/
-│   ├── test_saphnet_sim.py # Comprehensive test suite
-│   └── __init__.py
-└── README.md               # This file
+├── README.md               # This file
+Tests/
+├── test_saphnet_sim.py     # 73 tests (see section above)
+└── __init__.py
+experiments/                # Controlled comparison experiments
+├── variants.py             # Parameterized SIM layer for A/B testing
+├── dataset.py             # Synthetic cross-stream affinity task
+├── exp_structural.py       # gradcheck / normalization / depth / determinism
+├── exp_overfit.py          # Overfit-to-one-batch capacity
+├── exp_train.py            # Variant training comparison
+├── exp_train_round3.py     # One-option-at-a-time isolation sweep
+├── exp_control.py          # Task-learnability control
+├── exp_bench.py            # CPU/CUDA benchmarks
+└── results/                # Measured outputs and interpretation
 ```
+
+## Measured performance (T600 Laptop GPU, 4 GB VRAM)
+
+Batch = 32, 64 squares x 32 pieces, d=64, R=12, 2 SIM blocks (default config):
+
+| backend | forward | forward+backward | peak GPU memory |
+|---------|---------|------------------|-----------------|
+| CUDA | 50 ms | 119 ms | ~1.0 GB |
+| CPU | 448 ms | 900 ms | - |
+
+Cost is dominated by the [B, 64, 64, d] relationship intermediates, not
+parameter count. These are raw pass timings, not NPS or playing-strength
+claims.
 
 ---
 
@@ -201,7 +252,7 @@ Part of the Alpine Chess Engine project. Experimental research code.
 
 ## Disclaimer
 
-> **This is an experimental prototype (SIM-0.1).**
+> **This is an experimental prototype (SIM-0.1.1).**
 >
 > - The model does **not** understand chess.
 > - The output scalar is **not** a meaningful evaluation.

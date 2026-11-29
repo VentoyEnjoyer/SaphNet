@@ -1,0 +1,21 @@
+
+==============================================================================
+Benchmark on CPU (batch=32, warmup=10, iters=50)
+==============================================================================
+variant                       params    fwd ms  fwd+bwd ms   peak MB
+shared  bias=F post gate      91,329   448.228     899.848       0.0
+shared  bias=T post mask      92,099   417.707     987.209       0.0
+cross   bias=T post mask     133,701   411.877     951.854       0.0
+indep   bias=T post mask     216,905   416.670     976.837       0.0
+indep   bias=T pre  mask     216,905   406.431     995.925       0.0
+
+==============================================================================
+Benchmark on CUDA (batch=32, warmup=10, iters=50)
+==============================================================================
+variant                       params    fwd ms  fwd+bwd ms   peak MB
+shared  bias=F post gate      91,329    50.073     118.541    1014.5
+shared  bias=T post mask      92,099    52.013     122.491    1014.5
+cross   bias=T post mask     133,701    52.049     122.490    1014.5
+indep   bias=T post mask     216,905    52.028     122.404    1014.5
+indep   bias=T pre  mask     216,905    52.025     122.001    1014.5
+exit=0

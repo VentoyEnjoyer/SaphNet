@@ -1,0 +1,5 @@
+baseline (constant prediction) val MSE = 0.01118
+lr=0.001 epochs=150 weight_decay=0.0: train=0.00038 val=0.00787 BEATS BASELINE
+lr=0.001 epochs=150 weight_decay=0.01: train=0.00719 val=0.00895 BEATS BASELINE
+lr=0.003 epochs=300 weight_decay=0.01: train=0.00751 val=0.00889 BEATS BASELINE
+exit=0

@@ -1,0 +1,12 @@
+Device: cuda | baseline (constant) val MSE = 0.01118
+
+  BASE shared bias=F post gate   params=  52,177  final_val=0.00380±0.00041  best_val=0.00316±0.00055
+  BIAS shared bias=T post gate   params=  52,755  final_val=0.00376±0.00045  best_val=0.00311±0.00034
+  MASK shared bias=F post mask   params=  52,177  final_val=0.00399±0.00046  best_val=0.00346±0.00038
+  PRE  shared bias=F pre  gate   params=  52,177  final_val=0.00356±0.00040  best_val=0.00316±0.00032
+
+Delta vs BASE (negative = better):
+  BASE shared bias=F post gate   +0.00000 (std 0.00055)
+  BIAS shared bias=T post gate   -0.00005 (std 0.00034)
+  MASK shared bias=F post mask   +0.00030 (std 0.00038)
+  PRE  shared bias=F pre  gate   +0.00001 (std 0.00032)

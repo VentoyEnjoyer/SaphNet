@@ -1,0 +1,16 @@
+Device: cuda
+Synthetic task: target mean=-0.0390 std=0.1125 (baseline MSE of constant prediction = 0.01266)
+train=256 val=64
+
+Variant comparison (3 seeds each):
+  shared  bias=F post gate   params=  52,177  final_val=0.00380±0.00041  best_val=0.00316  t=195.8s
+  shared  bias=T post mask   params=  52,755  final_val=0.00388±0.00038  best_val=0.00357  t=201.2s
+  cross   bias=T post mask   params=  76,277  final_val=0.00478±0.00044  best_val=0.00427  t=200.1s
+  indep   bias=T post mask   params= 123,321  final_val=0.00442±0.00028  best_val=0.00360  t=200.8s
+
+Second-round ablations (3 seeds each):
+  cross   bias=T post gate   params=  76,277  final_val=0.00364±0.00004  best_val=0.00324
+  cross   bias=T pre  mask   params=  76,277  final_val=0.00574±0.00056  best_val=0.00523
+
+Baseline (constant prediction) MSE = 0.01266
+Best by val loss: shared  bias=F post gate (best_val=0.00316)

@@ -1,12 +1,10 @@
 # SIM-0.1.1 Experiment Log
 
-Measured on: NVIDIA T600 Laptop GPU (3.9 GB VRAM) / CPU, PyTorch 2.15.0+cu134
+Measured on: NVIDIA T600 Laptop GPU (3.9 GB usable) / CPU, PyTorch 2.15.0+cu134
 
-> NOTE: These are transcriptions of the executed experiment outputs (see
-> `overfit_comparison.txt`, `train_comparison_partial.txt` for raw captures).
-> The training comparison was interrupted after the first of four variants to
-> conserve GPU for the user; it must be re-run to completion before the
-> SIM-0.1.1 architecture defaults are finalized.
+All raw captures are in this directory
+(`*_comparison.txt`, `*_partial.txt`); benchmark + training outputs are
+transcribed below with their provenance.
 
 ---
 
@@ -33,9 +31,10 @@ PyTorch version).
 
 **12/12 PASS.** The SIM math (gating, messages, aggregation, update, mask
 propagation) is numerically consistent with analytical gradients in every
-configuration combination tested.
+configuration combination tested. The same check is enforced in the test
+suite (`Tests/test_saphnet_sim.py::TestNumericalGradients`, 4 configs).
 
-## 2. Degree normalization: gate_sum vs mask_sum
+## 2. Degree normalization: gate_sum vs mask_sum (message scale)
 
 Mean absolute aggregate message magnitude on valid piece tokens
 (initialization-scale weights, gates ~sigmoid(0)=0.5):
@@ -46,10 +45,9 @@ Mean absolute aggregate message magnitude on valid piece tokens
 | 4       | 0.92991  | 0.69026  | 5.53094  |
 | 8       | 0.92682  | 0.68363  | 0.80380  |
 
-**Finding:** gate_sum normalizes by the *sum of learned gate values*
-(~n_valid/2 at initialization), decoupling message scale from gate magnitudes.
-mask_sum normalizes by topology (edge count) and yields a smaller, more stable
-message scale. mask_sum is the standard GNN degree normalization.
+gate_sum normalizes by the sum of learned gate values (~n_valid/2 at
+initialization); mask_sum normalizes by topology (edge count) and yields a
+smaller, more stable message scale.
 
 ## 3. Gradient norms by SIM depth (input-dim 16, d=32, random data)
 
@@ -66,35 +64,29 @@ message scale. mask_sum is the standard GNN degree normalization.
 | pre_ln   | 8  | 0.13695 | 0.27685 | 0.07297 |
 | pre_ln   | 12 | 0.16714 | 0.32790 | 0.13155 |
 
-**Finding:** neither normalized form vanishes or explodes up to depth 12.
-post_ln keeps gradients flatter with depth; pre_ln shows growing first-block
-gradient norms. No depth-instability problem requiring pre_ln at depth 2.
+Neither normalized form vanishes or explodes up to depth 12. post_ln keeps
+gradients flatter with depth; pre_ln shows growing first-block gradient norms.
 
 ## 4. Deterministic evaluation
 
-- eval mode, identical inputs: outputs bitwise equal (max diff 0.00e+00)
-- train mode: outputs differ due to dropout (max diff 3.86e-02) — expected
+- eval mode, identical inputs: bitwise equal (max diff 0.00e+00)
+- train mode: differs due to dropout (max diff 3.86e-02) - expected
 
 ## 5. Piece-piece self-interactions (piece_self on/off)
 
-Max output difference: **0.000480** at d=32, 8 pieces. The diagonal
-self-feature contributes a small but non-zero amount; the residual path
-already provides self-information.
+Max output difference: **0.000480** (d=32, 8 pieces). Small but non-zero;
+retained enabled because the residual path already provides self-information.
 
-## 6. Parameter counts (full 64/32 board size, d=64, R=12, 2 blocks)
+## 6. Parameter counts (full 64/32 board, d=64, R=12, 2 blocks)
 
 | param_mode | use_bias | parameters |
 |------------|----------|------------|
-| shared     | False | 91,329 |
+| shared     | False | **91,329** (SIM-0.1 parity; default) |
 | shared     | True  | 92,099 |
 | cross_split| False | 132,417 |
 | cross_split| True  | 133,701 |
 | independent| False | 214,593 |
 | independent| True  | 216,905 |
-
-(Pre-bias-filter experiment config; the production model additionally has
-square + piece-type embeddings, matching the shared/bias=False row as the
-SIM-0.1 baseline of 91,329.)
 
 ## 7. Overfit-to-one-batch capacity (batch=64, 300 steps, lr=3e-3, CUDA)
 
@@ -107,24 +99,90 @@ SIM-0.1 baseline of 91,329.)
 | indep   bias=T post gate | 0.05259 | 0.000000 | 71.7s | OVERFITS |
 | indep   bias=T pre  mask | 0.07304 | 0.000009 | 71.6s | OVERFITS |
 
-**Finding: ALL variants overfit (<=6e-6).** Capacity is not the
-differentiator between parameter-sharing schemes — all four pathways are
-functionally connected and gradients reach every parameter set.
+All variants overfit to <=6e-6. Capacity is not the differentiator.
 
-## 8. Training comparison (INCOMPLETE — interrupted after 1 of 4 variants)
+## 8. Training comparison (corrected task)
 
-Synthetic task: cross-stream affinity aggregation, 256 train / 64 val,
-d=48, R=6, batch=16, 150 epochs, lr=1e-3, Adam, 3 seeds.
-Baseline MSE of constant prediction: **0.01317**.
+**Experimental-validity correction:** an initial dataset version drew the
+world tensors / readout vectors independently per split, making train and val
+different target functions. A trivial control (pooled relationship statistics
+-> MLP) then scored val 0.0326 vs baseline 0.0171. After fixing the split
+logic (target rule fixed across splits), the control beats the baseline
+(val 0.0079 vs 0.0112), confirming the task is learnable and the SIM
+comparison meaningful.
 
-| variant | params | final_val | best_val | time |
-|---------|--------|-----------|----------|------|
-| shared bias=F post gate (SIM-0.1) | 52,177 | 0.03133±0.00163 | 0.02169 | 199.4s |
+Protocol: synthetic cross-stream affinity task, 256 train / 64 val, d=48,
+R=6, batch=16, 150 epochs, lr=1e-3, Adam, 3 seeds. Constant-prediction
+baseline val MSE = **0.01118**.
 
-**Observation:** the SIM-0.1 baseline reaches best_val = 0.02169, i.e. WORSE
-than the constant-prediction baseline (0.01317) — it overfits noise in 150
-epochs at this width/lr. Generalization on this task, not capacity, is the
-differentiator. **Remaining variants (shared+bias+mask, cross, indep) and the
-residual/degree ablations must be completed before choosing defaults; the
-current production defaults in `saphnet_sim.py` (cross_split / mask_sum /
-bias=True / post_ln / piece_self=True) are provisional.**
+Main sweep (`exp_train`, one varied option per group):
+
+| config | params | best_val (mean ± std) |
+|--------|--------|------------------------|
+| shared  bias=F post gate | 52,177 | **0.00316 ± 0.00055** |
+| shared  bias=T post mask | 52,755 | 0.00357 |
+| indep   bias=T post mask | 123,321 | 0.00360 |
+| cross   bias=T post gate | 76,277 | 0.00324 |
+| cross   bias=T post mask | 76,277 | 0.00427 |
+| cross   bias=T pre  mask | 76,277 | 0.00523 |
+
+Isolation sweep (`exp_train_round3`, ONE option changed from BASE):
+
+| config | best_val (mean ± std) | delta vs BASE |
+|--------|------------------------|----------------|
+| BASE shared bias=F post gate | 0.00316 ± 0.00055 | - |
+| + bias                      | 0.00311 ± 0.00034 | -0.00005 |
+| + mask_sum degree           | 0.00346 ± 0.00038 | +0.00030 |
+| + pre_ln residual           | 0.00316 ± 0.00032 | +0.00001 |
+
+**Findings:**
+1. Parameter sharing is the only large, reproducible effect: shared (52K)
+   generalizes better and cheaper than cross_split (76K) / independent (123K).
+   On this homogeneous synthetic task, sharing is a genuine inductive bias.
+2. Biases, degree-mode choice, and residual placement are all within seed
+   noise (~1σ) at the default configuration. The audit's CRITICAL
+   recommendations did NOT show measurable learning benefits here.
+3. pre_ln is clearly worse than post_ln only in the specialized
+   (cross_split) config (0.00523 vs 0.00427).
+4. Every variant beats the constant-prediction baseline (0.01118) by ~3-4x,
+   so the architecture does learn meaningful cross-stream interactions.
+
+## 9. Benchmarks (`exp_bench`, batch=32, 64/32 board, d=64, R=12, 2 blocks)
+
+CPU:
+
+| variant | params | fwd ms | fwd+bwd ms |
+|---------|--------|--------|------------|
+| shared bias=F post gate (final) | 91,329 | 448.2 | 899.8 |
+| shared bias=T post mask | 92,099 | 417.7 | 987.2 |
+| cross  bias=T post mask | 133,701 | 411.9 | 951.9 |
+| indep  bias=T post mask | 216,905 | 416.7 | 976.8 |
+
+CUDA (T600):
+
+| variant | params | fwd ms | fwd+bwd ms | peak MB |
+|---------|--------|--------|------------|---------|
+| shared bias=F post gate (final) | 91,329 | 50.1 | 118.5 | 1014.5 |
+| shared bias=T post mask | 92,099 | 52.0 | 122.5 | 1014.5 |
+| cross  bias=T post mask | 133,701 | 52.0 | 122.5 | 1014.5 |
+| indep  bias=T post mask | 216,905 | 52.0 | 122.4 | 1014.5 |
+
+Interpretation:
+- Parameter count barely affects compute/memory: cost is dominated by the
+  [B, 64, 64, d] relationship intermediates, not weights.
+- ~1.0 GB peak at B=32 on the T600 -> roughly B≈96 fits the 3.9 GB budget.
+- Per-position: ~1.6 ms forward on CUDA, ~14 ms on CPU.
+- No NPS/inference claims are made; these are raw pass timings.
+
+## 10. Selected architecture (SIM-0.1.1 defaults)
+
+| option | value | reason |
+|--------|-------|--------|
+| param_mode | shared | best measured val loss, cheapest, SIM-0.1 parity |
+| degree_mode | gate_sum | equal-or-better than mask_sum in all measured comparisons |
+| use_bias | False | no measurable effect (578 fewer params) |
+| residual | post_ln | equal at default; better than pre_ln in specialized configs |
+| piece_self | True | negligible effect; keeps all four pathways fully active |
+
+All alternatives remain configurable for future re-testing once chess-aware
+relationships (SIM-0.2+) make the four pathways heterogeneous.

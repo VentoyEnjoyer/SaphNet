@@ -4,14 +4,18 @@ SaphNet SIM-0.1.1: Sapphire Interaction Mechanism
 A dual-stream neural network architecture for chess position evaluation with
 cross-interaction between square and piece representations.
 
-SIM-0.1.1 refines SIM-0.1 after controlled experiments (see experiments/):
+SIM-0.1.1 refines SIM-0.1 with experimentally validated, configurable
+options (see experiments/results/RESULTS.md):
 - Configurable pathway parameter sharing (shared | cross_split | independent)
-- Topology-based degree normalization (mask_sum) as the default, matching
-  standard message-passing practice instead of normalizing by summed gate
-  magnitudes
+- Configurable degree normalization (gate_sum | mask_sum)
 - Optional biases on gating/message/update projections
 - Configurable residual normalization placement (post_ln | pre_ln)
 - Optional exclusion of piece-piece self-loops
+
+The defaults reproduce SIM-0.1 behavior exactly (91,329 parameters): the
+audit's proposed changes were tested on a controlled synthetic learning task
+and did not show measurable improvements, so they are kept opt-in rather
+than becoming defaults.
 
 Architecture:
 - Square stream: 64 tokens representing all chessboard squares (S ∈ R^(64 × d))
@@ -44,18 +48,28 @@ class SaphNetSIMConfig:
         relationship_dim: width of input relationship descriptors
         num_sim_blocks: number of stacked SIM layers
 
-    SIM-0.1.1 options (experimentally driven, keep configurable):
+    SIM-0.1.1 options (measured on the synthetic task; see experiments/results):
         param_mode: how pathway parameters are shared
-            "shared"       - one parameter set for all four pathways (SIM-0.1)
+            "shared"       - one parameter set for all four pathways
             "cross_split"  - one set for cross-stream (sq<->pc) pathways,
                              one for intra-stream (sq->sq, pc->pc) pathways
             "independent"  - one set per pathway
+            Measured: shared generalized best and is cheapest. Retained as the
+            default; the alternatives stay available for re-testing once
+            chess-aware relationships make the pathways heterogeneous.
         degree_mode: message aggregation normalization
+            "gate_sum" - degree = sum of gate values
             "mask_sum" - degree = number of valid neighbors (topology based)
-            "gate_sum" - degree = sum of gate values (SIM-0.1 behavior)
+            Measured: no meaningful difference on the synthetic task; gate_sum
+            retained as the default. (The audit's principled preference for
+            mask_sum was NOT confirmed by measurement.)
         use_bias: whether gating/message/update projections use biases
+            Measured: no meaningful difference; default OFF (SIM-0.1 parity).
         residual: residual normalization placement ("post_ln" | "pre_ln")
-        piece_self: include piece piece self-loops (diagonal) in messages
+            Measured: equal at the default config; post_ln is more robust in
+            the specialized configs, so it is retained.
+        piece_self: include piece-piece self-loops (diagonal) in messages
+            Measured: negligible effect; kept enabled.
     """
     num_square_tokens: int = 64
     num_piece_tokens: int = 32
@@ -65,10 +79,10 @@ class SaphNetSIMConfig:
     num_sim_blocks: int = 2
     dropout: float = 0.1
 
-    # SIM-0.1.1 options
-    param_mode: str = "cross_split"
-    degree_mode: str = "mask_sum"
-    use_bias: bool = True
+    # SIM-0.1.1 options (defaults reproduce SIM-0.1 behavior 1:1)
+    param_mode: str = "shared"
+    degree_mode: str = "gate_sum"
+    use_bias: bool = False
     residual: str = "post_ln"
     piece_self: bool = True
 

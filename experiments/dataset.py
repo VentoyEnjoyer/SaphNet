@@ -84,18 +84,27 @@ def _compute_targets(pc_sq_rel, sq_pc_rel, pc_pc_rel, piece_mask, q_a, q_b, q_c)
 
 
 def make_dataset(cfg: DatasetConfig, split: str, device=None) -> SyntheticBatch:
+    """Generate a split of the synthetic dataset.
+
+    IMPORTANT: the world tensors (f(t,s), g(t,t'), and the readout vectors
+    q_a/q_b/q_c) are FIXED across splits, derived from cfg.seed. Only the
+    sampled positions differ, so train/val measure generalization over
+    positions rather than over different target functions. Splitting on the
+    target function itself would make the task unlearnable by construction.
+    """
     device = device or torch.device("cpu")
     n = cfg.n_train if split == "train" else cfg.n_val
     g = torch.Generator().manual_seed(cfg.seed if split == "train" else cfg.seed + 1)
+    world = torch.Generator().manual_seed(cfg.seed)  # fixed target rule
     R = cfg.relationship_dim
 
-    # Fixed world tensors (depend only on seed, not on split boundary values)
-    piece_sq = torch.randn(13, 64, R, generator=g) * 0.5        # f(t, s)
-    sq_sq = torch.randn(64, 64, R, generator=g) * 0.3
-    pc_pc = torch.randn(13, 13, R, generator=g) * 0.3
-    q_a = torch.randn(R, generator=g)
-    q_b = torch.randn(R, generator=g)
-    q_c = torch.randn(R, generator=g)
+    # Fixed world tensors (identical for every split)
+    piece_sq = torch.randn(13, 64, R, generator=world) * 0.5        # f(t, s)
+    sq_sq = torch.randn(64, 64, R, generator=world) * 0.3
+    pc_pc = torch.randn(13, 13, R, generator=world) * 0.3
+    q_a = torch.randn(R, generator=world)
+    q_b = torch.randn(R, generator=world)
+    q_c = torch.randn(R, generator=world)
 
     # Sample generation
     square_indices = torch.arange(64).unsqueeze(0).expand(n, 64).contiguous()
