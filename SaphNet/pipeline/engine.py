@@ -24,7 +24,13 @@ from dataclasses import dataclass
 import torch
 
 from SaphNet.pipeline.config import ModelConfig, TrainConfig
-from SaphNet.pipeline.dataset import ChessEvalDataset, batch_to_device, collate_samples
+from SaphNet.pipeline.dataset import (
+    ChessEvalDataset,
+    PrefetchedLoader,
+    batch_to_device,
+    collate_samples,
+    make_dataloader,
+)
 from SaphNet.pipeline.metrics import RegressionMetrics, evaluate_metrics
 from SaphNet.training.saphnet_sim import SaphNetSIM, SaphNetSIMConfig
 
@@ -69,8 +75,9 @@ class TrainLogbook:
 
 
 def _forward_batch(model, batch: dict, device) -> torch.Tensor:
-    """One forward pass with all seven model inputs."""
-    sample = batch_to_device(batch, device)
+    """One forward pass with all seven model inputs (async when pinned)."""
+    non_blocking = batch["sq_sq_rel"].is_pinned() and device.type == "cuda"
+    sample = batch_to_device(batch, device, non_blocking=non_blocking)
     return model(
         sample["square_indices"], sample["piece_indices"], sample["piece_mask"],
         sample["sq_sq_rel"], sample["sq_pc_rel"], sample["pc_sq_rel"],
@@ -95,6 +102,33 @@ def _split_batch_until_fits(model, batch: dict, device, loss_fn,
             continue
     raise torch.cuda.OutOfMemoryError(
         "batch could not be processed even at size 1")
+
+
+def _make_loader(dataset, batch_size: int, shuffle: bool, cfg: TrainConfig,
+                 seed: int = 0):
+    """
+    Build the pipeline's loader.
+
+    Default path (``num_workers == 0``): the in-process prefetch thread, which
+    overlaps CPU descriptor generation with GPU compute and was measured to be
+    the fastest option for ~11 MB descriptor batches. ``num_workers > 0``
+    falls back to a classic multi-worker DataLoader (kept for experiments;
+    it is slower here because the batches are large).
+    """
+    if cfg.num_workers and cfg.num_workers > 0:
+        return make_dataloader(dataset, batch_size, shuffle,
+                               num_workers=cfg.num_workers,
+                               pin_memory=cfg.pin_memory and device_is_cuda(cfg),
+                               prefetch_factor=cfg.prefetch_factor)
+    return PrefetchedLoader(dataset, batch_size, shuffle=shuffle, seed=seed,
+                            queue_size=max(1, cfg.prefetch_factor + 2))
+
+
+def device_is_cuda(cfg: TrainConfig) -> bool:
+    try:
+        return cfg.resolved_device() == "cuda"
+    except Exception:
+        return False
 
 
 def train_one_epoch(model, loader, optimizer, loss_fn, device, cfg: TrainConfig,

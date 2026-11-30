@@ -85,8 +85,10 @@ def train(cfg: TrainConfig, model_config: ModelConfig | None = None,
 
     # ---- data ------------------------------------------------------------
     train_ds, val_ds, info = build_datasets(cfg, verbose=True)
-    train_loader = make_dataloader(train_ds, cfg.batch_size, shuffle=True)
-    val_loader = make_dataloader(val_ds, cfg.batch_size, shuffle=False)
+    from SaphNet.pipeline.engine import _make_loader
+    val_loader = _make_loader(val_ds, cfg.batch_size, shuffle=False, cfg=cfg)
+    log(f"dataloader: {'prefetch thread' if not cfg.num_workers else str(cfg.num_workers) + ' workers'}, "
+        f"queue {cfg.prefetch_factor}, pin_memory {cfg.pin_memory and device.type == 'cuda'}")
     _setup_run_dir(run_dir, cfg, model_config, info)
 
     model = build_model(model_config)
@@ -126,6 +128,10 @@ def train(cfg: TrainConfig, model_config: ModelConfig | None = None,
 
     for epoch in range(start_epoch, cfg.epochs):
         epoch_start = time.perf_counter()
+        # A fresh in-process loader per epoch: deterministic-but-varying order
+        # (seed = config seed + epoch), rebuilt after any resume.
+        train_loader = _make_loader(train_ds, cfg.batch_size, shuffle=True,
+                                    cfg=cfg, seed=cfg.seed + epoch)
         train_loss, global_step = train_one_epoch(
             model, train_loader, optimizer, loss_fn, device, cfg,
             global_step, log, on_step=_on_step)

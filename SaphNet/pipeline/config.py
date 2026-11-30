@@ -94,6 +94,11 @@ class TrainConfig:
     loss: str = "smoothl1"            # smoothl1 | mse
     device: str = "auto"              # auto | cpu | cuda
     amp: bool = False                 # mixed precision, off by default
+    # Descriptor generation is CPU-bound python-chess; these only change how
+    # fast data arrives, never what is trained on.
+    num_workers: int = 0               # 0 = in-process prefetch thread (fastest)
+    prefetch_factor: int = 4          # batches queued ahead
+    pin_memory: bool = True           # pinned host memory for async H2D copies
 
     # --- checkpointing / logging -------------------------------------------
     output_dir: str = DEFAULT_OUTPUT_DIR

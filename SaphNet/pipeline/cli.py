@@ -91,6 +91,20 @@ def _add_training_args(parser: argparse.ArgumentParser) -> None:
                    help="enable mixed precision (OFF by default; not yet "
                         "verified for numerical stability)")
 
+    g = parser.add_argument_group("data loading performance")
+    g.add_argument("--num-workers", type=int, default=TrainConfig.num_workers,
+                   help="0 (default) = in-process prefetch thread, which "
+                        "overlaps CPU descriptor generation with GPU compute "
+                        "(fastest: batches are ~11 MB and shipping them over "
+                        "worker pipes costs more than generating them); >0 = "
+                        "classic multi-worker DataLoader")
+    g.add_argument("--prefetch-factor", type=int,
+                   default=TrainConfig.prefetch_factor,
+                   help="batches queued ahead")
+    g.add_argument("--no-pin-memory", dest="pin_memory", action="store_false",
+                   default=TrainConfig.pin_memory,
+                   help="disable pinned host memory for async H2D copies")
+
     g = parser.add_argument_group("caching")
     g.add_argument("--cache", dest="use_cache", action="store_true",
                    default=TrainConfig.use_cache,
@@ -199,7 +213,9 @@ def main(argv: list[str] | None = None) -> int:
             epochs=args.epochs, batch_size=args.batch_size, lr=args.lr,
             weight_decay=args.weight_decay, grad_clip=args.grad_clip,
             grad_accum=args.grad_accum, loss=args.loss, device=args.device,
-            amp=args.amp, output_dir=args.output_dir, resume=args.resume,
+            amp=args.amp, num_workers=args.num_workers,
+            prefetch_factor=args.prefetch_factor, pin_memory=args.pin_memory,
+            output_dir=args.output_dir, resume=args.resume,
             save_every=args.save_every, save_steps=args.save_steps,
             log_interval=args.log_interval,
         )

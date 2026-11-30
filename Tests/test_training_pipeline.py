@@ -23,6 +23,7 @@ from SaphNet.pipeline.config import ModelConfig, TrainConfig
 from SaphNet.pipeline.dataset import (
     ChessEvalDataset,
     _DescriptorCache,
+    PrefetchedLoader,
     build_datasets,
     collate_samples,
     load_dataset_rows,
@@ -639,6 +640,53 @@ class TestTrainRun:
         text = (tmp_path / "resume" / "metrics.csv").read_text()
         epochs = [line.split(",")[0] for line in text.strip().splitlines()[1:]]
         assert "2" in epochs and "3" in epochs and "1" not in epochs
+
+
+# ---------------------------------------------------------------------------
+# Data loading performance
+# ---------------------------------------------------------------------------
+
+class TestPrefetchLoader:
+    def test_batches_match_serial_order(self, csv_path):
+        """The prefetch loader must produce exactly the same batches, in the
+        same order, as a serial loop (speed only, never content)."""
+        rows, _ = load_dataset_rows(csv_path, verbose=False)
+        dataset = ChessEvalDataset(rows)
+        serial = [collate_samples([dataset[i] for i in chunk])
+                  for chunk in [list(range(i, min(i + 2, len(rows))))
+                                for i in range(0, len(rows), 2)]]
+        loader = PrefetchedLoader(dataset, 2, shuffle=False, seed=0, queue_size=2)
+        streamed = [batch for batch in loader]
+        assert len(serial) == len(streamed) >= 2
+        for a, b in zip(serial, streamed):
+            assert torch.equal(a["sq_sq_rel"], b["sq_sq_rel"])
+            assert torch.equal(a["piece_mask"], b["piece_mask"])
+            assert torch.equal(a["target"], b["target"])
+
+    def test_shuffle_is_deterministic_for_seed(self, csv_path):
+        rows, _ = load_dataset_rows(csv_path, verbose=False)
+        dataset = ChessEvalDataset(rows)
+        a = [b["sq_sq_rel"][0] for b in PrefetchedLoader(
+            dataset, 2, shuffle=True, seed=3, queue_size=2)]
+        b = [x["sq_sq_rel"][0] for x in PrefetchedLoader(
+            dataset, 2, shuffle=True, seed=3, queue_size=2)]
+        c = [x["sq_sq_rel"][0] for x in PrefetchedLoader(
+            dataset, 2, shuffle=True, seed=4, queue_size=2)]
+        for x, y in zip(a, b):
+            assert torch.equal(x, y)
+        assert any(not torch.equal(x, y) for x, y in zip(a, c)) or len(a) < 2
+
+    def test_loader_failure_propagates(self, csv_path):
+        """A generator error must surface at the consumer, not hang."""
+        rows, _ = load_dataset_rows(csv_path, verbose=False)
+
+        class Boom(ChessEvalDataset):
+            def __getitem__(self, i):
+                raise RuntimeError("boom")
+        loader = PrefetchedLoader(Boom(rows), 2, shuffle=False, seed=0)
+        with pytest.raises(RuntimeError, match="boom"):
+            for _batch in loader:
+                pass
 
 
 # ---------------------------------------------------------------------------

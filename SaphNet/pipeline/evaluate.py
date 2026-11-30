@@ -61,7 +61,8 @@ def evaluate(checkpoint_path: str, *, dataset: str | None = None,
 
     # Rebuild the *validation* split exactly (same seed → same positions).
     train_ds, val_ds, info = build_datasets(eval_cfg, verbose=True)
-    val_loader = make_dataloader(val_ds, eval_cfg.batch_size, shuffle=False)
+    from SaphNet.pipeline.engine import _make_loader
+    val_loader = _make_loader(val_ds, eval_cfg.batch_size, shuffle=False, cfg=eval_cfg)
 
     predictions = []
     with torch.no_grad():
