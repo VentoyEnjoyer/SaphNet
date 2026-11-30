@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import csv
 import os
+from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Iterator
 
@@ -184,24 +185,29 @@ def split_rows(rows: list[dict], val_fraction: float, seed: int
 
 class _DescriptorCache:
     """
-    FEN-keyed descriptor cache. Two backends:
+    FEN-keyed descriptor cache with a BOUNDED in-memory LRU.
 
-    * ``memory`` — a process-local dict;
-    * ``disk``   — a directory of ``.npy`` files keyed by a hash of the FEN,
-                   so repeated runs (or workers) reuse deterministic output.
+    Memory is the hard constraint: each position's descriptors cost ~1.36 MB,
+    so caching 45k positions would need ~62 GB. The in-memory backend keeps at
+    most ``max_entries`` positions (default 256 ≈ 350 MB) and evicts the
+    least-recently-used entry; the disk backend stores one file per position.
 
-    The on-disk backend stores the *unbatched* per-position tensors; the
-    in-memory backend stores the same objects.
+    Note that within a single epoch every position is visited exactly once, so
+    the cache mainly pays off for repeated runs (disk) or repeated access
+    (small in-memory LRU). Full-dataset caching is NOT supported on purpose.
     """
 
-    def __init__(self, mode: str = "memory", cache_dir: str | None = None) -> None:
+    def __init__(self, mode: str = "memory", cache_dir: str | None = None,
+                 max_entries: int = 256) -> None:
         if mode not in ("memory", "disk"):
             raise ValueError(f"unknown cache mode {mode!r}")
         self.mode = mode
         self.cache_dir = cache_dir
-        self._memory: dict[str, object] = {}
+        self.max_entries = max(0, int(max_entries))
+        self._memory: "OrderedDict[str, object]" = OrderedDict()
         self.hits = 0
         self.misses = 0
+        self.evicted = 0
         if mode == "disk":
             if cache_dir is None:
                 raise ValueError("disk cache requires cache_dir")
@@ -212,15 +218,24 @@ class _DescriptorCache:
         digest = hashlib.sha1(fen.encode()).hexdigest()[:24]
         return os.path.join(self.cache_dir, f"{digest}.npy")
 
+    def _remember(self, fen: str, tensors) -> None:
+        if self.max_entries == 0:
+            return
+        self._memory[fen] = tensors
+        self._memory.move_to_end(fen)
+        while len(self._memory) > self.max_entries:
+            self._memory.popitem(last=False)
+            self.evicted += 1
+
     def get(self, fen: str):
         if self.mode == "memory":
             if fen in self._memory:
                 self.hits += 1
+                self._memory.move_to_end(fen)
                 return self._memory[fen]
             self.misses += 1
-            board = chess.Board(fen)
-            tensors = build_relationship_tensors_from_board(board)
-            self._memory[fen] = tensors
+            tensors = build_relationship_tensors_from_board(chess.Board(fen))
+            self._remember(fen, tensors)
             return tensors
 
         path = self._disk_path(fen)
@@ -233,7 +248,8 @@ class _DescriptorCache:
         return tensors
 
     def stats(self) -> dict:
-        return {"mode": self.mode, "hits": self.hits, "misses": self.misses}
+        return {"mode": self.mode, "hits": self.hits, "misses": self.misses,
+                "evicted": self.evicted, "max_entries": self.max_entries}
 
 
 class ChessEvalDataset(Dataset):
@@ -324,10 +340,14 @@ def build_datasets(cfg: TrainConfig, verbose: bool = True
     cache_mode = "memory" if cfg.use_cache else "none"
     if cfg.use_cache and cfg.cache_dir:
         cache_mode = "disk"
-    train_cache = _DescriptorCache(mode=cache_mode if cache_mode != "none" else "memory",
-                                  cache_dir=cfg.cache_dir) \
-        if cfg.use_cache else _DescriptorCache(mode="memory", cache_dir=None)
-    val_cache = _DescriptorCache(mode=train_cache.mode, cache_dir=cfg.cache_dir)
+    if cfg.use_cache:
+        train_cache = _DescriptorCache(mode=cache_mode, cache_dir=cfg.cache_dir,
+                                        max_entries=cfg.cache_max_entries)
+    else:
+        # max_entries=0: no retention, no unbounded memory growth
+        train_cache = _DescriptorCache(mode="memory", cache_dir=None, max_entries=0)
+    val_cache = _DescriptorCache(mode=train_cache.mode, cache_dir=cfg.cache_dir,
+                                  max_entries=cfg.cache_max_entries)
 
     train_ds = ChessEvalDataset(train_rows, cache=train_cache)
     val_ds = ChessEvalDataset(val_rows, cache=val_cache)

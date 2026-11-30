@@ -92,11 +92,20 @@ def _add_training_args(parser: argparse.ArgumentParser) -> None:
                         "verified for numerical stability)")
 
     g = parser.add_argument_group("caching")
+    g.add_argument("--cache", dest="use_cache", action="store_true",
+                   default=TrainConfig.use_cache,
+                   help="enable the FEN->descriptor cache (bounded LRU, "
+                        "~350 MB default). OFF by default: each position is "
+                        "visited once per epoch, so caching costs RAM without "
+                        "speeding anything up")
     g.add_argument("--no-cache", dest="use_cache", action="store_false",
-                   default=True,
-                   help="disable the FEN->descriptor cache")
+                   help="explicitly disable caching (default)")
+    g.add_argument("--cache-max-entries", type=int,
+                   default=TrainConfig.cache_max_entries,
+                   help="max positions retained by the in-memory LRU cache")
     g.add_argument("--cache-dir", default=None,
-                   help="optional on-disk descriptor cache directory")
+                   help="optional on-disk descriptor cache directory (persists "
+                        "across runs; use with --cache)")
 
     g = parser.add_argument_group("output / resume")
     g.add_argument("--output-dir", default=TrainConfig.output_dir,
@@ -105,6 +114,10 @@ def _add_training_args(parser: argparse.ArgumentParser) -> None:
                    help="resume from a checkpoint (.pt)")
     g.add_argument("--save-every", type=int, default=TrainConfig.save_every,
                    help="save `latest.pt` every N epochs (0 = only at the end)")
+    g.add_argument("--save-steps", type=int, default=TrainConfig.save_steps,
+                   help="also save `latest.pt` every N optimizer steps "
+                        "(0 = off). Recommended for long epochs so an "
+                        "interrupted run resumes without losing the epoch")
     g.add_argument("--log-interval", type=int, default=TrainConfig.log_interval,
                    help="progress logging every N optimizer steps")
 
@@ -182,11 +195,13 @@ def main(argv: list[str] | None = None) -> int:
             fen_column=args.fen_column, limit=args.limit,
             val_fraction=args.val_fraction, seed=args.seed,
             use_cache=args.use_cache, cache_dir=args.cache_dir,
+            cache_max_entries=args.cache_max_entries,
             epochs=args.epochs, batch_size=args.batch_size, lr=args.lr,
             weight_decay=args.weight_decay, grad_clip=args.grad_clip,
             grad_accum=args.grad_accum, loss=args.loss, device=args.device,
             amp=args.amp, output_dir=args.output_dir, resume=args.resume,
-            save_every=args.save_every, log_interval=args.log_interval,
+            save_every=args.save_every, save_steps=args.save_steps,
+            log_interval=args.log_interval,
         )
         model_config = _model_config_from_args(args)
         train(cfg, model_config)

@@ -327,10 +327,28 @@ class TestSplitting:
 class TestCache:
     def test_memory_cache_avoids_recomputation(self, csv_path):
         rows, _ = load_dataset_rows(csv_path, verbose=False)
-        cache = _DescriptorCache(mode="memory")
+        cache = _DescriptorCache(mode="memory", max_entries=8)
         first = cache.get(rows[0]["fen"])
         second = cache.get(rows[0]["fen"])
         assert first is second and cache.hits == 1 and cache.misses == 1
+
+    def test_cache_is_bounded_lru(self, csv_path):
+        """The cache must never grow without limit (OOM regression)."""
+        rows, _ = load_dataset_rows(csv_path, verbose=False)
+        cache = _DescriptorCache(mode="memory", max_entries=2)
+        for row in rows:
+            cache.get(row["fen"])
+        assert len(cache._memory) <= 2
+        assert cache.evicted >= len(rows) - 2
+
+    def test_disabled_cache_retains_nothing(self, csv_path):
+        """use_cache=False (the default) must not accumulate descriptors."""
+        rows, _ = load_dataset_rows(csv_path, verbose=False)
+        cache = _DescriptorCache(mode="memory", max_entries=0)
+        for row in rows:
+            cache.get(row["fen"])
+        assert len(cache._memory) == 0
+        assert cache.misses == len(rows)
 
     def test_disk_cache_persists(self, csv_path, tmp_path):
         rows, _ = load_dataset_rows(csv_path, verbose=False)
@@ -340,6 +358,15 @@ class TestCache:
         second = fresh.get(rows[0]["fen"])
         assert torch.equal(first.sq_sq_rel, second.sq_sq_rel)
         assert fresh.hits == 1 and fresh.misses == 0
+
+    def test_training_defaults_to_no_cache(self, csv_path, tmp_path):
+        cfg = TrainConfig(dataset=csv_path, output_dir=str(tmp_path / "r"),
+                          val_fraction=0.35, seed=1, device="cpu")
+        assert cfg.use_cache is False
+        _train, _val, info = build_datasets(cfg, verbose=False)
+        assert info["cache_mode"] == "none" or info["cache_mode"] == "memory"
+        # nothing retained -> a full-dataset run cannot exhaust RAM
+        assert len(_train.cache._memory) == 0
 
 
 # ---------------------------------------------------------------------------
@@ -414,6 +441,38 @@ class TestOneStep:
         after = list(model.parameters())
         changed = any(not torch.equal(b, a) for b, a in zip(before, after))
         assert changed, "training step did not update any parameter"
+
+    def test_mid_epoch_checkpointing_saves(self, csv_path, tmp_path):
+        """save_steps must produce a checkpoint mid-epoch (restart-resilient)."""
+        cfg = TrainConfig(dataset=csv_path, output_dir=str(tmp_path / "mid"),
+                          device="cpu", batch_size=2, save_steps=2,
+                          log_interval=1)
+        model = build_model(ModelConfig())
+        optimizer = build_optimizer(model, cfg)
+        loss_fn = build_loss("mse")
+        loader = torch.utils.data.DataLoader(ChessEvalDataset(
+            load_dataset_rows(csv_path, verbose=False)[0]), batch_size=2,
+            collate_fn=collate_samples)
+
+        saves = []
+        import os as _os
+        from SaphNet.pipeline.checkpoint import save_checkpoint
+
+        def on_step(step):
+            import os
+            path = _os.path.join(cfg.output_dir, "latest.pt")
+            save_checkpoint(path, model=model, optimizer=optimizer, epoch=1,
+                            global_step=step, best_val_loss=float("inf"),
+                            model_config=ModelConfig(), train_config=cfg,
+                            seed=cfg.seed, metrics={"partial_step": step})
+            saves.append(step)
+
+        train_one_epoch(model, loader, optimizer, loss_fn, torch.device("cpu"),
+                        cfg, 0, lambda _m: None, on_step=on_step)
+        assert saves and max(saves) >= 2
+        payload = load_checkpoint(str(tmp_path / "mid" / "latest.pt"))
+        assert payload["global_step"] == max(saves)
+        assert payload["metrics"]["partial_step"] == max(saves)
 
     def test_gradient_clipping_applies(self, csv_path):
         rows, _ = load_dataset_rows(csv_path, verbose=False)

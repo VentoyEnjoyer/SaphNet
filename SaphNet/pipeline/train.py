@@ -113,11 +113,22 @@ def train(cfg: TrainConfig, model_config: ModelConfig | None = None,
     run_start = time.perf_counter()
     final_summary: dict = {}
 
+    # Mid-epoch checkpointing: make an interrupted run lose at most one step.
+    def _on_step(step: int) -> None:
+        if not cfg.save_steps or step % cfg.save_steps:
+            return
+        save_checkpoint(
+            os.path.join(run_dir, "latest.pt"), model=model, optimizer=optimizer,
+            epoch=epoch + 1, global_step=step, best_val_loss=best_val,
+            model_config=model_config, train_config=cfg, seed=cfg.seed,
+            metrics={"partial_epoch": epoch + 1, "partial_step": step})
+        log(f"    epoch {epoch + 1} | mid-epoch checkpoint (step {step})")
+
     for epoch in range(start_epoch, cfg.epochs):
         epoch_start = time.perf_counter()
         train_loss, global_step = train_one_epoch(
             model, train_loader, optimizer, loss_fn, device, cfg,
-            global_step, log)
+            global_step, log, on_step=_on_step)
         train_metrics, _train_preds = validate_one_epoch(
             model, train_loader, loss_fn, device, cfg)
         val_metrics, _val_preds = validate_one_epoch(

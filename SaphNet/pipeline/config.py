@@ -77,7 +77,11 @@ class TrainConfig:
     limit: int | None = None          # cap positions after filtering (None = all)
     val_fraction: float = 0.1
     seed: int = 1234
-    use_cache: bool = True            # FEN -> descriptor cache
+    # Descriptor caching is OFF by default: each position is visited once per
+    # epoch, so an in-memory cache buys nothing while each position costs
+    # ~1.36 MB (the whole cleaned dataset would need ~62 GB).
+    use_cache: bool = False           # FEN -> descriptor cache (bounded LRU)
+    cache_max_entries: int = 256      # LRU bound when caching in memory
     cache_dir: str | None = None      # optional on-disk descriptor cache root
 
     # --- optimisation ------------------------------------------------------
@@ -95,6 +99,7 @@ class TrainConfig:
     output_dir: str = DEFAULT_OUTPUT_DIR
     resume: str | None = None
     save_every: int = 1               # save latest every N epochs (0 = only final)
+    save_steps: int = 0               # also save latest every N optimizer steps
     log_interval: int = 50            # progress lines every N optimizer steps
 
     def resolved_device(self) -> str:

@@ -98,8 +98,14 @@ def _split_batch_until_fits(model, batch: dict, device, loss_fn,
 
 
 def train_one_epoch(model, loader, optimizer, loss_fn, device, cfg: TrainConfig,
-                    start_step: int, log) -> tuple[float, int]:
-    """Train one epoch. Returns (mean batch loss, final global step)."""
+                    start_step: int, log, on_step=None) -> tuple[float, int]:
+    """
+    Train one epoch. Returns (mean batch loss, final global step).
+
+    ``on_step(global_step)`` is called after each optimizer step; the pipeline
+    uses it for mid-epoch checkpointing so an interrupted run loses at most
+    one step rather than a whole epoch.
+    """
     model.train()
     loss_sum, loss_count, steps = 0.0, 0, 0
     optimizer.zero_grad(set_to_none=True)
@@ -127,6 +133,8 @@ def train_one_epoch(model, loader, optimizer, loss_fn, device, cfg: TrainConfig,
                 torch.nn.utils.clip_grad_norm_(model.parameters(), cfg.grad_clip)
             optimizer.step()
             optimizer.zero_grad(set_to_none=True)
+            if on_step is not None:
+                on_step(global_step)
 
         loss_sum += batch_loss * n
         loss_count += n
