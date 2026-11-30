@@ -1,0 +1,354 @@
+"""
+Chess-aware dataset for the SaphNet training pipeline.
+
+Responsibilities:
+
+* load the cleaned Stockfish CSV (`fen`, `evaluation_white_cp`, ...),
+* filter/validate rows (invalid FENs, missing or unparsable targets) and
+  report statistics,
+* reduce each position to its identity (first four FEN fields),
+* produce deterministic train/validation splits with no duplicate positions,
+* convert positions into the seven model input tensors **via the existing
+  chess frontend** (``SaphNet.chess.relationships`` /
+  ``SaphNet.chess.dataset.build_inputs``), with configurable caching,
+* expose the target ``evaluation_white_cp / 100.0`` (pawn-like units,
+  White's perspective).
+
+The target unit is documented in the README and in the run's ``config.json``:
+``evaluation_white_cp`` is centipawns from **White's** point of view, so the
+pipeline target is ``white_cp / 100`` — White-positive stays positive. The
+side-to-move column is deliberately NOT used (see ``evaluation_stm_cp`` in
+the CSV).
+"""
+
+from __future__ import annotations
+
+import csv
+import os
+from dataclasses import dataclass
+from typing import Iterator
+
+import chess
+import torch
+from torch.utils.data import Dataset
+
+from SaphNet.chess.dataset import ModelInputs, build_inputs
+from SaphNet.chess.relationships import build_relationship_tensors_from_board
+from SaphNet.pipeline.config import POSITION_KEY_FIELDS, TrainConfig
+
+
+# ---------------------------------------------------------------------------
+# Row loading / filtering
+# ---------------------------------------------------------------------------
+
+@dataclass
+class LoadStats:
+    """Filtering statistics recorded in the run's config.json."""
+
+    total_rows: int = 0
+    kept: int = 0
+    dropped_missing_fen: int = 0
+    dropped_invalid_fen: int = 0
+    dropped_missing_target: int = 0
+    dropped_bad_target: int = 0
+    dropped_duplicate_position: int = 0
+    target_min: float | None = None
+    target_max: float | None = None
+    target_mean: float | None = None
+    target_std: float | None = None
+
+    def as_dict(self) -> dict:
+        return self.__dict__.copy()
+
+
+def position_key(fen: str) -> str:
+    """First four FEN fields: board, side to move, castling, en-passant."""
+    return " ".join(fen.split()[:POSITION_KEY_FIELDS])
+
+
+def load_dataset_rows(path: str, *, target_column: str = "evaluation_white_cp",
+                      fen_column: str = "fen", dedupe: bool = True,
+                      verbose: bool = True) -> tuple[list[dict], LoadStats]:
+    """
+    Read the CSV and return validated rows plus filtering statistics.
+
+    Each row dict holds ``fen`` (str), ``white_cp`` (int) and
+    ``position_key`` (str).
+    """
+    if not os.path.exists(path):
+        raise FileNotFoundError(f"dataset not found: {path}")
+
+    stats = LoadStats()
+    seen_keys: set[str] = set()
+    rows: list[dict] = []
+
+    with open(path, newline="") as handle:
+        reader = csv.DictReader(handle)
+        missing_cols = [c for c in (fen_column, target_column) if c not in reader.fieldnames]
+        if missing_cols:
+            raise ValueError(
+                f"dataset {path} is missing required column(s): {missing_cols}; "
+                f"available columns: {reader.fieldnames}")
+
+        for raw in reader:
+            stats.total_rows += 1
+            fen = (raw.get(fen_column) or "").strip()
+            if not fen:
+                stats.dropped_missing_fen += 1
+                continue
+            key = position_key(fen)
+            if dedupe:
+                if key in seen_keys:
+                    stats.dropped_duplicate_position += 1
+                    continue
+                seen_keys.add(key)
+
+            target_text = (raw.get(target_column) or "").strip()
+            if target_text in ("", "None", "nan", "NaN", "null"):
+                stats.dropped_missing_target += 1
+                continue
+            try:
+                white_cp = int(float(target_text))
+            except ValueError:
+                stats.dropped_bad_target += 1
+                continue
+            try:
+                chess.Board(fen)
+            except ValueError:
+                stats.dropped_invalid_fen += 1
+                continue
+
+            rows.append({"fen": fen, "white_cp": white_cp, "position_key": key})
+            stats.kept += 1
+
+    if rows:
+        values = [row["white_cp"] for row in rows]
+        stats.target_min = float(min(values))
+        stats.target_max = float(max(values))
+        stats.target_mean = float(sum(values)) / len(values)
+        stats.target_std = float(
+            (sum((v - stats.target_mean) ** 2 for v in values) / len(values)) ** 0.5)
+
+    if verbose:
+        print(f"[dataset] {path}: kept {stats.kept:,} of {stats.total_rows:,} rows "
+              f"(dedup {stats.dropped_duplicate_position:,}, "
+              f"missing target {stats.dropped_missing_target:,}, "
+              f"bad target {stats.dropped_bad_target:,}, "
+              f"invalid fen {stats.dropped_invalid_fen:,})")
+        if stats.target_mean is not None:
+            print(f"[dataset] target (pawn-like units): min {stats.target_min/100:.2f} "
+                  f"max {stats.target_max/100:.2f} mean {stats.target_mean/100:+.4f} "
+                  f"std {stats.target_std/100:.4f}")
+    return rows, stats
+
+
+def split_rows(rows: list[dict], val_fraction: float, seed: int
+               ) -> tuple[list[dict], list[dict]]:
+    """
+    Deterministic train/validation split.
+
+    Rows are shuffled with a seeded torch generator (so the same seed always
+    yields the same split on the same input), and no position key may appear
+    in both halves (callers should pass deduplicated rows; ``dedupe`` is
+    applied in :func:`load_dataset_rows`).
+    """
+    if not 0.0 < val_fraction < 1.0:
+        raise ValueError(f"val_fraction must be in (0, 1), got {val_fraction}")
+    generator = torch.Generator().manual_seed(seed)
+    order = torch.randperm(len(rows), generator=generator).tolist()
+    n_val = int(round(len(rows) * val_fraction))
+    if n_val == 0:
+        raise ValueError(
+            f"validation split would be empty ({len(rows)} rows, val_fraction="
+            f"{val_fraction:.4f}); use a larger dataset or a larger val_fraction")
+    if len(rows) - n_val == 0:
+        raise ValueError(
+            f"training split would be empty ({len(rows)} rows, val_fraction="
+            f"{val_fraction:.4f}); use a smaller val_fraction")
+    val_idx = order[:n_val]
+    train_idx = order[n_val:]
+    train_rows = [rows[i] for i in train_idx]
+    val_rows = [rows[i] for i in val_idx]
+
+    train_keys = {r["position_key"] for r in train_rows}
+    overlap = [r["position_key"] for r in val_rows if r["position_key"] in train_keys]
+    if overlap:
+        raise RuntimeError(
+            f"split leakage: {len(overlap)} position(s) appear in both splits")
+    return train_rows, val_rows
+
+
+# ---------------------------------------------------------------------------
+# Tensor generation with caching
+# ---------------------------------------------------------------------------
+
+class _DescriptorCache:
+    """
+    FEN-keyed descriptor cache. Two backends:
+
+    * ``memory`` — a process-local dict;
+    * ``disk``   — a directory of ``.npy`` files keyed by a hash of the FEN,
+                   so repeated runs (or workers) reuse deterministic output.
+
+    The on-disk backend stores the *unbatched* per-position tensors; the
+    in-memory backend stores the same objects.
+    """
+
+    def __init__(self, mode: str = "memory", cache_dir: str | None = None) -> None:
+        if mode not in ("memory", "disk"):
+            raise ValueError(f"unknown cache mode {mode!r}")
+        self.mode = mode
+        self.cache_dir = cache_dir
+        self._memory: dict[str, object] = {}
+        self.hits = 0
+        self.misses = 0
+        if mode == "disk":
+            if cache_dir is None:
+                raise ValueError("disk cache requires cache_dir")
+            os.makedirs(cache_dir, exist_ok=True)
+
+    def _disk_path(self, fen: str) -> str:
+        import hashlib
+        digest = hashlib.sha1(fen.encode()).hexdigest()[:24]
+        return os.path.join(self.cache_dir, f"{digest}.npy")
+
+    def get(self, fen: str):
+        if self.mode == "memory":
+            if fen in self._memory:
+                self.hits += 1
+                return self._memory[fen]
+            self.misses += 1
+            board = chess.Board(fen)
+            tensors = build_relationship_tensors_from_board(board)
+            self._memory[fen] = tensors
+            return tensors
+
+        path = self._disk_path(fen)
+        if os.path.exists(path):
+            self.hits += 1
+            return torch.load(path, weights_only=False)
+        self.misses += 1
+        tensors = build_relationship_tensors_from_board(chess.Board(fen))
+        torch.save(tensors, path)
+        return tensors
+
+    def stats(self) -> dict:
+        return {"mode": self.mode, "hits": self.hits, "misses": self.misses}
+
+
+class ChessEvalDataset(Dataset):
+    """
+    Torch dataset returning one sample per position.
+
+    Sample dict keys are exactly the seven model inputs plus ``target``:
+
+        square_indices [64] long, piece_indices [32] long, piece_mask [32] bool,
+        sq_sq_rel [64,64,37] float, sq_pc_rel [64,32,37] float,
+        pc_sq_rel [32,64,37] float, pc_pc_rel [32,32,37] float,
+        target [1] float  (== evaluation_white_cp / 100.0, White's perspective)
+
+    Descriptor generation is lazy (one position at a time) so memory stays
+    bounded regardless of dataset size; the cache avoids recomputation.
+    """
+
+    def __init__(self, rows: list[dict], *, cache: _DescriptorCache | None = None,
+                 limit: int | None = None):
+        super().__init__()
+        if limit is not None:
+            rows = rows[:limit]
+        self.rows = rows
+        self.cache = cache or _DescriptorCache(mode="memory")
+        # Precompute targets; the cache only holds descriptors.
+        self.targets = torch.tensor([[r["white_cp"] / 100.0] for r in self.rows],
+                                    dtype=torch.float32)
+
+    def __len__(self) -> int:
+        return len(self.rows)
+
+    def __getitem__(self, index: int) -> dict:
+        fen = self.rows[index]["fen"]
+        tensors = self.cache.get(fen)
+        return {
+            "square_indices": tensors.square_indices,
+            "piece_indices": tensors.piece_indices,
+            "piece_mask": tensors.piece_mask,
+            "sq_sq_rel": tensors.sq_sq_rel,
+            "sq_pc_rel": tensors.sq_pc_rel,
+            "pc_sq_rel": tensors.pc_sq_rel,
+            "pc_pc_rel": tensors.pc_pc_rel,
+            "target": self.targets[index],
+        }
+
+
+def collate_samples(samples: list[dict]) -> dict:
+    """Stack per-sample dicts into a batched dict of tensors."""
+    keys = samples[0].keys()
+    return {k: torch.stack([s[k] for s in samples]) for k in keys}
+
+
+def batch_to_device(batch: dict, device) -> dict:
+    return {k: (v.to(device) if torch.is_tensor(v) else v) for k, v in batch.items()}
+
+
+def make_dataloader(dataset: ChessEvalDataset, batch_size: int, shuffle: bool,
+                    num_workers: int = 0) -> torch.utils.data.DataLoader:
+    """DataLoader with the pipeline's collate function."""
+    return torch.utils.data.DataLoader(
+        dataset, batch_size=batch_size, shuffle=shuffle, num_workers=num_workers,
+        collate_fn=collate_samples, pin_memory=False, persistent_workers=False,
+    )
+
+
+def build_datasets(cfg: TrainConfig, verbose: bool = True
+                   ) -> tuple[ChessEvalDataset, ChessEvalDataset, dict]:
+    """
+    Load the CSV, split it deterministically, and build both datasets.
+
+    Returns ``(train_dataset, val_dataset, info)`` where ``info`` carries the
+    load statistics, split sizes and cache settings for the run's config.json.
+    """
+    rows, stats = load_dataset_rows(
+        cfg.dataset, target_column=cfg.target_column, fen_column=cfg.fen_column,
+        dedupe=True, verbose=verbose)
+    train_rows, val_rows = split_rows(rows, cfg.val_fraction, cfg.seed)
+    if cfg.limit is not None:
+        n_train = min(len(train_rows), cfg.limit)
+        n_val = max(1, min(len(val_rows), max(1, cfg.limit // 10))
+                    if len(val_rows) else 0)
+        train_rows = train_rows[:n_train]
+        val_rows = val_rows[:n_val]
+        if verbose:
+            print(f"[dataset] --limit {cfg.limit}: using {len(train_rows):,} train / "
+                  f"{len(val_rows):,} val positions")
+
+    cache_mode = "memory" if cfg.use_cache else "none"
+    if cfg.use_cache and cfg.cache_dir:
+        cache_mode = "disk"
+    train_cache = _DescriptorCache(mode=cache_mode if cache_mode != "none" else "memory",
+                                  cache_dir=cfg.cache_dir) \
+        if cfg.use_cache else _DescriptorCache(mode="memory", cache_dir=None)
+    val_cache = _DescriptorCache(mode=train_cache.mode, cache_dir=cfg.cache_dir)
+
+    train_ds = ChessEvalDataset(train_rows, cache=train_cache)
+    val_ds = ChessEvalDataset(val_rows, cache=val_cache)
+    info = {
+        "dataset_path": cfg.dataset,
+        "load_stats": stats.as_dict(),
+        "n_train": len(train_ds),
+        "n_val": len(val_ds),
+        "val_fraction": cfg.val_fraction,
+        "split_seed": cfg.seed,
+        "cache_mode": train_cache.mode,
+        "cache_dir": cfg.cache_dir,
+    }
+    if verbose:
+        print(f"[split] seed={cfg.seed} val_fraction={cfg.val_fraction}: "
+              f"{len(train_ds):,} train / {len(val_ds):,} val positions")
+    return train_ds, val_ds, info
+
+
+__all__ = [
+    "LoadStats", "load_dataset_rows", "position_key", "split_rows",
+    "ChessEvalDataset", "collate_samples", "batch_to_device",
+    "make_dataloader", "build_datasets",
+]
