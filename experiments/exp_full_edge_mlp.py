@@ -40,10 +40,17 @@ from SaphNet.pipeline.metrics import evaluate_metrics
 DATASET = "/home/oliver/Downloads/dataset_clamped.csv"
 
 CONFIGS = {
+    # pool_norm="layer" on all: without it the masked mean over ~9k edges
+    # produces such small activations that the output MLP cannot learn at the
+    # shared lr=3e-4 (measured: 2.21 -> 2.12 vs 2.74 -> 1.97 over 300 steps).
+    # LayerNorm is the same standard component SIM itself uses, and adds no
+    # information.
     "parameter_matched": FullEdgeConfig(edge_width=105, edge_depth=2,
-                                        head_width=105, head_depth=3),
+                                        head_width=105, head_depth=3,
+                                        pool_norm="layer"),
     "capacity_matched": FullEdgeConfig(edge_width=235, edge_depth=2,
-                                       head_width=235, head_depth=3),
+                                       head_width=235, head_depth=3,
+                                       pool_norm="layer"),
     # Depth study: total hidden layers 1..4, comparable widths so the
     # comparison is about depth rather than width.
     "depth_1": FullEdgeConfig(edge_width=105, edge_depth=0, head_width=105,

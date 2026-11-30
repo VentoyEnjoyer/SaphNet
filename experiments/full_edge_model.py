@@ -50,6 +50,12 @@ class FullEdgeConfig:
     head_width: int = 288        # hidden width of the output MLP rho
     head_depth: int = 3          # hidden layers inside rho
     activation: str = "relu"
+    # LayerNorm on the aggregated (masked-mean) features. Without it the mean
+    # over ~9,000 edges produces a very small activ scale, which starves the
+    # output MLP at the shared learning rate. LayerNorm is a standard MLP
+    # component that adds no information (and SIM itself uses LayerNorm in its
+    # residual updates), so it does not constitute an unfair advantage.
+    pool_norm: str = "layer"     # "layer" | "none"
 
     def describe(self) -> str:
         return (f"phi=Linear(37->{self.edge_width})+{'ReLU+' * self.edge_depth}"
@@ -93,6 +99,10 @@ class FullEdgeMLP(nn.Module):
         self.config = config
         self.phi = _mlp(37, config.edge_width, config.edge_depth,
                         config.edge_width, config.activation)
+        self.pool_norm: nn.Module = (
+            nn.LayerNorm(config.edge_width * 4) if config.pool_norm == "layer"
+            else nn.Identity()
+        )
         self.rho = _mlp(config.edge_width * 4, config.head_width,
                         config.head_depth, 1, config.activation)
         self._init_weights()
@@ -137,7 +147,8 @@ class FullEdgeMLP(nn.Module):
             masked = features * mask
             count = mask.sum(dim=1).clamp(min=1.0)              # [B, 1]
             pooled.append(masked.sum(dim=1) / count)           # [B, h]
-        return self.rho(torch.cat(pooled, dim=-1))             # [B, 1]
+        aggregated = self.pool_norm(torch.cat(pooled, dim=-1))  # [B, 4h]
+        return self.rho(aggregated)                             # [B, 1]
 
     def count_parameters(self) -> int:
         return sum(p.numel() for p in self.parameters() if p.requires_grad)

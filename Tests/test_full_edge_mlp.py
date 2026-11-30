@@ -138,7 +138,7 @@ class TestParameterCounts:
         assert model.count_parameters() == FullEdgeMLP(
             FullEdgeConfig(edge_width=105, edge_depth=2,
                            head_width=105, head_depth=3)).count_parameters()
-        assert model.count_parameters() == 92_821
+        assert model.count_parameters() == 93_661
 
     def test_all_parameters_trainable(self, model):
         assert all(p.requires_grad for p in model.parameters())

@@ -1,0 +1,5 @@
+model,parameters,best_epoch,epochs_completed,best_val_loss,mae_cp,rmse_cp,train_time_s
+full_edge_mlp_depth_1,48301,3,3,2.07851,240.5,424.0,394.2
+full_edge_mlp_depth_2,59431,3,3,2.0788,240.5,424.0,615.0
+full_edge_mlp_depth_3,52381,3,3,2.07862,240.6,424.0,616.4
+full_edge_mlp_depth_4,48241,2,3,2.07905,240.7,424.1,650.2
