@@ -1,0 +1,40 @@
+Descriptor ablations on cuda
+Task A splits: [219, 60, 60] positions; Task B splits: [340, 90, 90]
+
+================ TASK A (hanging piece) ================
+  full               test_loss=0.0608 acc=0.9723 F1(hang)=1.0000
+  no_occupancy      test_loss=0.2237 acc=0.9559 F1(hang)=0.9149
+  no_attack         test_loss=0.0795 acc=0.9710 F1(hang)=0.9967
+  no_defense        test_loss=0.0828 acc=0.9616 F1(hang)=1.0000
+  no_alignment      test_loss=0.0948 acc=0.9666 F1(hang)=0.9934
+  no_control        test_loss=0.0608 acc=0.9729 F1(hang)=0.9935
+  no_pawn_structure test_loss=0.0655 acc=0.9754 F1(hang)=0.9967
+  no_king_safety    test_loss=0.0733 acc=0.9723 F1(hang)=0.9935
+
+================ TASK B (pawn structure) ================
+  full               test_mse=0.030068 mae=0.1332 rmse=0.1734
+  no_occupancy      test_mse=0.026115 mae=0.1309 rmse=0.1616
+  no_attack         test_mse=0.219222 mae=0.3953 rmse=0.4682
+  no_defense        test_mse=0.032596 mae=0.1466 rmse=0.1805
+  no_alignment      test_mse=0.036709 mae=0.1497 rmse=0.1916
+  no_control        test_mse=0.033192 mae=0.1367 rmse=0.1822
+  no_pawn_structure test_mse=0.219196 mae=0.3953 rmse=0.4682
+  no_king_safety    test_mse=0.028727 mae=0.1321 rmse=0.1695
+
+================ ranking by damage (bigger = more important) ================
+Task A (test loss; full = 0.0608):
+   remove no_occupancy            : 0.2237  (delta +0.1629)
+   remove no_alignment            : 0.0948  (delta +0.0340)
+   remove no_defense              : 0.0828  (delta +0.0220)
+   remove no_attack               : 0.0795  (delta +0.0186)
+   remove no_king_safety          : 0.0733  (delta +0.0124)
+   remove no_pawn_structure       : 0.0655  (delta +0.0047)
+   remove no_control              : 0.0608  (delta -0.0001)
+Task B (test MSE; full = 0.030068):
+   remove no_attack               : 0.219222  (delta +0.189154)
+   remove no_pawn_structure       : 0.219196  (delta +0.189127)
+   remove no_alignment            : 0.036709  (delta +0.006641)
+   remove no_control              : 0.033192  (delta +0.003124)
+   remove no_defense              : 0.032596  (delta +0.002528)
+   remove no_king_safety          : 0.028727  (delta -0.001341)
+   remove no_occupancy            : 0.026115  (delta -0.003953)

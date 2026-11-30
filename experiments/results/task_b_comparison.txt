@@ -1,0 +1,19 @@
+Task B (pawn-structure evaluation) on cuda
+splits (after dedup): train=397 val=100 test=99 (disjoint)
+target: mean=+0.0013 std=0.5025 range=[-0.969, 0.976]
+constant-prediction MSE baseline: 0.252516
+
+  [full        ] seed=0 params=94,529 train=0.021098 val=0.053784 test=0.039544
+  [full        ] seed=1 params=94,529 train=0.029306 val=0.066614 test=0.046211
+  [zeroed      ] seed=0 params=94,529 train=0.252541 val=0.254006 test=0.212914
+  [zeroed      ] seed=1 params=94,529 train=0.252567 val=0.254166 test=0.213023
+  [random      ] seed=0 params=94,529 train=0.252573 val=0.254201 test=0.213048
+  [random      ] seed=1 params=94,529 train=0.252539 val=0.253996 test=0.212908
+  [pawn_counts ] seed=0 params=17 train=0.165907 val=0.141897 test=0.107531
+  [pawn_counts ] seed=1 params=17 train=0.165875 val=0.140673 test=0.108801
+
+--- summary (mean +- std over seeds) ---
+  full         MSE=0.042877+-0.003333  params=94,529 fwd=2.40ms peak=42MB
+  zeroed       MSE=0.212969+-0.000055  params=94,529 fwd=6.49ms peak=42MB
+  random       MSE=0.212978+-0.000070  params=94,529 fwd=12.91ms peak=42MB
+  pawn_counts  MSE=0.108166+-0.000635  params=17 fwd=0.77ms peak=10MB

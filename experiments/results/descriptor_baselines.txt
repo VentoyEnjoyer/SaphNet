@@ -1,0 +1,7 @@
+device=cuda
+dataset=/home/oliver/Downloads/dataset_clamped.csv seed=1234 val_fraction=0.1
+split: 45440 train / 5049 val (identical to the SIM run)
+feature_dim=7104 (per-target channel pooling)
+
+linear_probe: n=5049 loss=2.04408 MAE=2.3782p (237.8cp) RMSE=4.1908p (419.1cp) pred=+0.1932p tgt=+0.3222p maxAE=15.3179p (1531.8cp) train_time=6.7s
+descriptor_mlp: n=5049 loss=1.81285 MAE=2.1882p (218.8cp) RMSE=3.7478p (374.8cp) pred=+0.2780p tgt=+0.3222p maxAE=17.1344p (1713.4cp) train_time=6.9s

@@ -1,0 +1,32 @@
+Task A (hanging-piece detection) on cuda
+splits: train=260 val=70 test=70 positions (disjoint)
+train piece queries: 6948 | label distribution: {'safe': 5050, 'attacked_safe': 991, 'unfavourable_exchange': 264, 'hanging': 643}
+majority-class baseline accuracy: 0.7268
+
+  [full    ] seed=0 params=32,428 train=0.0280 val=0.0481 test=0.0447
+  [full    ] seed=1 params=32,428 train=0.0518 val=0.0598 test=0.0595
+  [zeroed  ] seed=0 params=32,428 train=0.8056 val=0.7746 test=0.8117
+  [zeroed  ] seed=1 params=32,428 train=0.8026 val=0.7709 test=0.8089
+  [random  ] seed=0 params=32,428 train=0.8042 val=0.7739 test=0.8104
+  [random  ] seed=1 params=32,428 train=0.8067 val=0.7758 test=0.8113
+  [baseline] seed=0 params=52 train=0.8007 val=0.7679 test=0.8084
+  [baseline] seed=1 params=52 train=0.8007 val=0.7679 test=0.8084
+
+--- summary (mean +- std over seeds) ---
+  full      loss=0.0521+-0.0074  acc=0.9747  F1(hanging)=0.9986  params=32,428  fwd=21.71ms peak=452MB
+  zeroed    loss=0.8103+-0.0014  acc=0.7237  F1(hanging)=0.0000  params=32,428  fwd=21.70ms peak=452MB
+  random    loss=0.8108+-0.0005  acc=0.7237  F1(hanging)=0.0000  params=32,428  fwd=23.33ms peak=452MB
+  baseline  loss=0.8084+-0.0000  acc=0.7237  F1(hanging)=0.0000  params=52  fwd=0.10ms peak=52MB
+
+--- full-descriptor confusion matrix (rows=gold, cols=pred, seed 0) ---
+                              safe  attacked_saf  unfavourable       hanging
+                safe          1346             0             0             0
+       attacked_safe             0           255            15             0
+  unfavourable_excha             0            25            44             0
+             hanging             0             0             0           175
+
+per-class P/R/F1 (seed 0):
+  safe                   P=1.000 R=1.000 F1=1.000 support=1346
+  attacked_safe          P=0.911 R=0.944 F1=0.927 support=270
+  unfavourable_exchange  P=0.746 R=0.638 F1=0.688 support=69
+  hanging                P=1.000 R=1.000 F1=1.000 support=175
