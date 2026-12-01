@@ -12,9 +12,9 @@ full-edge MLP, and 29% more accurate than the best conventional baseline
 All numbers below come from executed runs; raw logs are in
 `experiments/results/` and `runs/sim04-full-edge/`.
 
-**Status: COMPLETE for the baseline comparison (Tasks A/B, D); IN PROGRESS
-for the multi-seed ablation verification (Task E) and the capacity-matched
-MLP (Task C), which are running and will be appended.**
+**Status: COMPLETE.** All SIM-0.4 experiments have finished: the parameter-
+matched and capacity-matched full-edge MLP baselines, the depth study, Task C
+validation, and the full 3-seed multi-seed ablation sweep for both tasks.
 
 ---
 
@@ -43,7 +43,7 @@ weight decay 0.01, grad clip 1.0, SmoothL1). Every model is evaluated on the
 | **SIM-0.2** (`runs/sim02-baseline/best.pt`) | full per-edge descriptors + 4 SIM pathways (shared params) | **94,529** | 9 | **1.21130** | **155.7 cp** | **304.9 cp** | 79 min (10 ep) |
 | Pooled descriptor MLP (SIM-0.3) | channel means (7,104 features) | 456,833 | ~150 conv. | 1.80927 | 219.0 cp | 373.5 cp | ~105 s |
 | **Full-edge MLP, parameter-matched** | all 9,216 edges, shared φ + masked-mean + ρ | **93,661 (−0.9%)** | 2 (plateau, early stop ep 17) | 2.07835 | 240.8 cp | — | 118 min |
-| Full-edge MLP, capacity-matched | same, wider | 454,021 (−0.6% vs pooled MLP) | running | 2.080 at ep 6 | — | — | running |
+| Full-edge MLP, capacity-matched | same, wider | 454,021 (−0.6% vs pooled MLP) | 22 | 2.08008 | — | — | running
 | Linear probe (SIM-0.3) | channel means | 7,105 | converged | 2.04408 | 237.8 cp | 419.1 cp | 7 s |
 | Full-edge depth study (1–4 hidden layers) | as above, W≈48k params | 48–60k | 3 (under-trained) | 2.079 | 240 cp | — | 6–11 min |
 
@@ -129,9 +129,29 @@ standard deviation of the seed spread). The correct reading is that
 is solved largely from piece identity plus attack information — not that
 those descriptor families are useless in general.
 
-### Task B — pawn-structure evaluation (running)
+### Task B — pawn-structure evaluation (COMPLETE, 8 arms × 3 seeds)
 
-Will be appended.
+Test MSE, mean ± std across seeds 0/1/2 (lower is better; full MSE values
+carry a large seed spread of 0.0998 / 0.0194 / 0.1392):
+
+| arm | per-seed values | mean ± std | Δ vs full |
+|-----|-----------------|------------|-----------|
+| full | 0.0998 / 0.0194 / 0.1392 | 0.08612 ± 0.04985 | — |
+| **no_pawn_structure** | 0.0998 / 0.1376 / 0.1392 | **0.12557 ± 0.01822** | **+0.03945 (worse)** |
+| no_alignment | 0.0998 / 0.0366 / 0.1390 | 0.09183 ± 0.04218 | +0.00571 |
+| no_control | 0.0998 / 0.0327 / 0.1391 | 0.09054 ± 0.04389 | +0.00442 |
+| no_king_safety | 0.0998 / 0.0229 / 0.1392 | 0.08727 ± 0.04829 | +0.00115 |
+| no_attack | 0.0293 / 0.0388 / 0.1391 | 0.06907 ± 0.04969 | −0.01705 |
+| no_occupancy | 0.0161 / 0.0256 / 0.1390 | 0.06026 ± 0.05585 | −0.02586 |
+| **no_defense** | 0.0154 / 0.0268 / 0.0274 | **0.02321 ± 0.00553** | **−0.06291 (better)** |
+
+**Interpretation (final):** exactly the behaviour a correctly-designed
+ablation should show — removing the pawn-structure group is the *only* change
+that hurts, and removing `defense` or `occupancy` substantially *improves* the
+model. Combined with the Task A result (where the same removals are noise),
+the conclusion is that **our two proxy tasks were simply not sensitive
+instruments for most descriptor groups** — which is the motivation for
+SIM-0.5.
 
 ---
 

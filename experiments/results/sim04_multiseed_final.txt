@@ -1,0 +1,75 @@
+Multi-seed descriptor ablations on cuda (seeds: [0, 1, 2])
+
+======== TASK A (8 arms x 3 seeds) ========
+  seed=0 full             loss=0.05110 mae=0.0206 acc=0.9794
+  seed=0 no_occupancy     loss=0.04489 mae=0.0156 acc=0.9844
+  seed=0 no_alignment     loss=0.04916 mae=0.0206 acc=0.9794
+  seed=0 no_defense       loss=0.06298 mae=0.0262 acc=0.9738
+  seed=0 no_attack        loss=0.05038 mae=0.0237 acc=0.9763
+  seed=0 no_king_safety   loss=0.04698 mae=0.0162 acc=0.9838
+  seed=0 no_pawn_structure loss=0.04663 mae=0.0212 acc=0.9788
+  seed=0 no_control       loss=0.03781 mae=0.0125 acc=0.9875
+  seed=1 full             loss=0.04264 mae=0.0200 acc=0.98
+  seed=1 no_occupancy     loss=0.03967 mae=0.0170 acc=0.983
+  seed=1 no_alignment     loss=0.04087 mae=0.0164 acc=0.9836
+  seed=1 no_defense       loss=0.04208 mae=0.0188 acc=0.9812
+  seed=1 no_attack        loss=0.04984 mae=0.0248 acc=0.9752
+  seed=1 no_king_safety   loss=0.06351 mae=0.0224 acc=0.9776
+  seed=1 no_pawn_structure loss=0.06586 mae=0.0242 acc=0.9758
+  seed=1 no_control       loss=0.03818 mae=0.0145 acc=0.9855
+  seed=2 full             loss=0.06138 mae=0.0289 acc=0.9711
+  seed=2 no_occupancy     loss=0.06379 mae=0.0222 acc=0.9778
+  seed=2 no_alignment     loss=0.04805 mae=0.0203 acc=0.9797
+  seed=2 no_defense       loss=0.10180 mae=0.0517 acc=0.9483
+  seed=2 no_attack        loss=0.05511 mae=0.0240 acc=0.976
+  seed=2 no_king_safety   loss=0.04705 mae=0.0185 acc=0.9815
+  seed=2 no_pawn_structure loss=0.05427 mae=0.0228 acc=0.9772
+  seed=2 no_control       loss=0.06127 mae=0.0240 acc=0.976
+
+======== TASK B (8 arms x 3 seeds) ========
+  seed=0 full             loss=0.09982 mae=0.3754
+  seed=0 no_attack        loss=0.02932 mae=0.1895
+  seed=0 no_pawn_structure loss=0.09982 mae=0.3754
+  seed=0 no_alignment     loss=0.09982 mae=0.3754
+  seed=0 no_control       loss=0.09982 mae=0.3754
+  seed=0 no_defense       loss=0.01541 mae=0.1411
+  seed=0 no_king_safety   loss=0.09984 mae=0.3755
+  seed=0 no_occupancy     loss=0.01614 mae=0.1457
+  seed=1 full             loss=0.01938 mae=0.1580
+  seed=1 no_attack        loss=0.03875 mae=0.2233
+  seed=1 no_pawn_structure loss=0.13757 mae=0.4383
+  seed=1 no_alignment     loss=0.03664 mae=0.2138
+  seed=1 no_control       loss=0.03275 mae=0.2034
+  seed=1 no_defense       loss=0.02684 mae=0.1890
+  seed=1 no_king_safety   loss=0.02285 mae=0.1759
+  seed=1 no_occupancy     loss=0.02559 mae=0.1880
+  seed=2 full             loss=0.13916 mae=0.4345
+  seed=2 no_attack        loss=0.13913 mae=0.4345
+  seed=2 no_pawn_structure loss=0.13932 mae=0.4346
+  seed=2 no_alignment     loss=0.13902 mae=0.4344
+  seed=2 no_control       loss=0.13906 mae=0.4344
+  seed=2 no_defense       loss=0.02740 mae=0.1865
+  seed=2 no_king_safety   loss=0.13911 mae=0.4345
+  seed=2 no_occupancy     loss=0.13905 mae=0.4344
+
+======== SUMMARY (mean +- std over seeds) ========
+Task A:
+  full             0.05171 +- 0.00766 (n=3) | acc 0.9768 +- 0.0041
+  no_alignment     0.04603 +- 0.00368 (n=3) | acc 0.9809 +- 0.0019
+  no_attack        0.05178 +- 0.00237 (n=3) | acc 0.9758 +- 0.0005
+  no_control       0.04575 +- 0.01097 (n=3) | acc 0.9830 +- 0.0050
+  no_defense       0.06895 +- 0.02475 (n=3) | acc 0.9678 +- 0.0141
+  no_king_safety   0.05252 +- 0.00777 (n=3) | acc 0.9810 +- 0.0026
+  no_occupancy     0.04945 +- 0.01036 (n=3) | acc 0.9817 +- 0.0028
+  no_pawn_structure 0.05559 +- 0.00791 (n=3) | acc 0.9773 +- 0.0012
+Task B:
+  full             0.08612 +- 0.04985 (n=3)
+  no_alignment     0.09183 +- 0.04218 (n=3)
+  no_attack        0.06907 +- 0.04969 (n=3)
+  no_control       0.09054 +- 0.04389 (n=3)
+  no_defense       0.02321 +- 0.00553 (n=3)
+  no_king_safety   0.08727 +- 0.04829 (n=3)
+  no_occupancy     0.06026 +- 0.05585 (n=3)
+  no_pawn_structure 0.12557 +- 0.01822 (n=3)
+
+wrote experiments/results/sim04_multiseed_ablations.csv
