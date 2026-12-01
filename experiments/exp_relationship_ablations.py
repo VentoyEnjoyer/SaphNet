@@ -60,14 +60,20 @@ from experiments.relationship_targets import (
 )
 from experiments.relationship_targets.residual import (
     MaterialResidualizer,
+    composition_vector,
     within_inventory_r2,
 )
-from experiments.sim03_harness import PieceCountBaseline, PositionRecord
+from experiments.sim03_harness import (
+    PieceCountBaseline,
+    PieceCountMLP,
+    PositionRecord,
+)
 
 MODEL = ModelConfig()
 RESULTS_FILE = "experiments/results/sim05_ablations.csv"
-ARM_ORDER = ["full", "material_only", "baseline", "zeroed", "randomized",
-             "eval_zeroed", "eval_permuted"]
+INVENTORY_SPLIT_FILE = "experiments/results/sim05_inventory_split.csv"
+ARM_ORDER = ["full", "material_only", "material_only_mlp", "baseline",
+             "zeroed", "randomized", "eval_zeroed", "eval_permuted"]
 ARM_ORDER += [f"no_{g}" for g in ("occupancy", "attack", "defense",
                                  "alignment", "control", "pawn_structure",
                                  "king_safety")]
@@ -105,12 +111,18 @@ class Cfg:
     batch: int = 16
 
 
-def build_records(target_name: str, seed: int, cfg: Cfg):
+def build_records(target_name: str, seed: int, cfg: Cfg, inventory_split: bool = False):
     """Build task records (descriptors + relationship target) for one seed.
 
     For ``*_residual`` targets the material-composition residualizer is fit on
     the *training* boards only (never on validation), and every record's
     target becomes K − K̂(M(P)).
+
+    With ``inventory_split`` every record carries ``inventory_seen``: whether
+    its exact piece inventory also occurs in the training split. Validation
+    rows can then be scored separately for seen vs unseen inventories, which
+    measures how much of a residual target's apparent solvability is just
+    inventory memorization.
     """
     residualize = target_name in RESIDUAL_TARGETS
     gen = TARGETS[RESIDUAL_TARGETS.get(target_name, target_name)]
@@ -145,11 +157,16 @@ def build_records(target_name: str, seed: int, cfg: Cfg):
         gen = residualizer.residual
 
     records = {}
+    train_inventories = ({tuple(composition_vector(b)) for b in splits["train"]}
+                         if inventory_split else None)
     for name, boards in splits.items():
         recs = []
         for board in boards:
             rec = PositionRecord(board, with_target=False)
             rec.target = gen(board)
+            if inventory_split:
+                rec.inventory_seen = (tuple(composition_vector(board))
+                                      in train_inventories)
             recs.append(rec)
         records[name] = recs
     return records
@@ -297,6 +314,10 @@ def build_model_for_arm(arm: str, cfg: Cfg, device):
         # descriptors, no geometry. Decisive for the "was the target solvable
         # from composition alone?" question.
         return PieceCountBaseline().to(device)
+    if arm == "material_only_mlp":
+        # nonlinear composition-only baseline (retained per review): can a
+        # small material MLP with no descriptors solve the target?
+        return PieceCountMLP().to(device)
     return build_model(ModelConfig(hidden_dim=cfg.hidden_dim,
                                    relationship_dim=RELATIONSHIP_DIM,
                                    num_sim_blocks=cfg.num_blocks)).to(device)
@@ -310,6 +331,10 @@ def main() -> None:
     parser.add_argument("--epochs", type=int, default=4)
     parser.add_argument("--arm", default=None, help="run only one arm")
     parser.add_argument("--limit-train", type=int, default=None)
+    parser.add_argument("--inventory-split", action="store_true",
+                        help="also score val rows split by seen/unseen "
+                             "inventory (written to "
+                             f"{INVENTORY_SPLIT_FILE})")
     args = parser.parse_args()
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -327,7 +352,11 @@ def main() -> None:
           f"{cfg.num_blocks} blocks)", flush=True)
 
     for seed in args.seeds:
-        records = build_records(args.target, seed, cfg)
+        records = build_records(args.target, seed, cfg,
+                                inventory_split=args.inventory_split)
+        seen_flags = ([bool(getattr(r, "inventory_seen", True))
+                       for r in records["val"]]
+                      if args.inventory_split else None)
         for arm in arms:
             model = build_model_for_arm(arm, cfg, device)
             torch.manual_seed(seed)
@@ -349,6 +378,26 @@ def main() -> None:
                     write_header = False
                 writer.writerow(row)
             print(f"  seed={seed} {arm:16s} loss={row['loss']:.5f}", flush=True)
+            if seen_flags is not None:
+                seen = torch.tensor(seen_flags, dtype=torch.bool)
+                detail_header = not os.path.exists(INVENTORY_SPLIT_FILE)
+                with open(INVENTORY_SPLIT_FILE, "a", newline="") as fh:
+                    for subset, mask in (("seen", seen), ("unseen", ~seen)):
+                        n_sub = int(mask.sum())
+                        if n_sub == 0:
+                            continue
+                        m2 = evaluate_metrics(p[mask], t[mask],
+                                              nn.SmoothL1Loss())
+                        writer = csv.DictWriter(fh, fieldnames=[
+                            "target", "seed", "arm", "subset", "loss", "mae",
+                            "n"])
+                        if detail_header:
+                            writer.writeheader()
+                            detail_header = False
+                        writer.writerow({
+                            "target": args.target, "seed": seed, "arm": arm,
+                            "subset": subset, "loss": round(m2.mean_loss, 6),
+                            "mae": round(m2.mae, 6), "n": m2.n})
             del model
             if device.type == "cuda":
                 torch.cuda.empty_cache()
@@ -356,23 +405,30 @@ def main() -> None:
     # ---- summary -----------------------------------------------------------
     rows = list(csv.DictReader(open(RESULTS_FILE)))
     print("\n======== SUMMARY (mean ± std over seeds) ========")
-    ref = statistics.mean([float(r["loss"]) for r in rows
-                           if r["target"] == args.target and r["arm"] == "full"
-                           and r["seed"] in {str(s) for s in args.seeds}])
+    ref_rows = [float(r["loss"]) for r in rows
+                if r["target"] == args.target and r["arm"] == "full"
+                and r["seed"] in {str(s) for s in args.seeds}]
+    ref = statistics.mean(ref_rows) if ref_rows else None
     arms_present = sorted({r["arm"] for r in rows
                             if r["target"] == args.target})
     for arm in arms_present:
         sel = [r for r in rows
                if r["target"] == args.target and r["arm"] == arm]
         vals = [float(r["loss"]) for r in sel]
+        if len(vals) < 2 and ref is None:
+            print(f"  {arm:16s} "
+                  f"{statistics.mean(vals):.5f} (n={len(vals)}, no reference)")
+            continue
         if len(vals) < 2:
             continue
         cost = (statistics.mean(float(r["runtime_s"]) for r in sel)
                 if all(r.get("runtime_s") for r in sel) else float("nan"))
         params = int(sel[0]["params"])
+        delta = (f"Δ {statistics.mean(vals) - ref:+.5f}"
+                 if ref is not None else "Δ n/a")
         print(f"  {arm:16s} {statistics.mean(vals):.5f} ± "
               f"{statistics.pstdev(vals):.5f} (n={len(vals)}) "
-              f"Δ {statistics.mean(vals) - ref:+.5f} "
+              f"{delta} "
               f"[{params:,} params, {cost:.1f}s train/eval]")
     print(f"\nwrote {RESULTS_FILE}")
 

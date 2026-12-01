@@ -147,6 +147,39 @@ class PieceCountBaseline(nn.Module):
         return sum(p.numel() for p in self.parameters() if p.requires_grad)
 
 
+class PieceCountMLP(nn.Module):
+    """Nonlinear composition-only baseline.
+
+    Same piece-count histogram input as :class:`PieceCountBaseline` (no
+    descriptors, no geometry), but with a hidden layer — the "can a small
+    material-only MLP do it?" probe. A linear probe cannot expose
+    non-additive inventory effects; this one can, while remaining ~2 orders
+    of magnitude cheaper than SIM.
+    """
+
+    def __init__(self, n_out: int = 1, hidden: int = 48):
+        super().__init__()
+        self.net = nn.Sequential(
+            nn.Linear(NUM_PIECE_TYPES, hidden),
+            nn.Tanh(),
+            nn.Linear(hidden, n_out),
+        )
+        for m in self.net:
+            if isinstance(m, nn.Linear):
+                nn.init.zeros_(m.weight)
+                nn.init.zeros_(m.bias)
+
+    def forward(self, square_indices, piece_indices, piece_mask, *args):
+        B = piece_indices.shape[0]
+        counts = torch.zeros(B, NUM_PIECE_TYPES, device=piece_indices.device)
+        counts.scatter_add_(1, piece_indices.clamp(max=NUM_PIECE_TYPES - 1),
+                            piece_mask.float())
+        return self.net(counts)
+
+    def count_parameters(self) -> int:
+        return sum(p.numel() for p in self.parameters() if p.requires_grad)
+
+
 # ---------------------------------------------------------------------------
 # Results
 # ---------------------------------------------------------------------------

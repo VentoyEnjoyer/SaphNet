@@ -401,3 +401,62 @@ def test_residualized_target_is_smaller_than_raw():
 
 def test_residual_target_registered():
     assert "king_safety_residual" in RESIDUAL_TARGETS
+
+
+# ---------------------------------------------------------------------------
+# 7. nonlinear composition baseline + inventory-split reporting
+# ---------------------------------------------------------------------------
+
+def test_piece_count_mlp_is_a_composition_only_probe():
+    from experiments.sim03_harness import NUM_PIECE_TYPES, PieceCountMLP
+
+    model = PieceCountMLP()
+    B = 3
+    si = torch.zeros(B, 64, dtype=torch.long)
+    pi = torch.full((B, 32), 12, dtype=torch.long)
+    pi[0, 0] = 0
+    pi[1, 0] = 1
+    pi[2, 1] = 0
+    pm = torch.zeros(B, 32, dtype=torch.bool)
+    pm[0, 0] = True
+    pm[1, 0] = True
+    pm[2, 1] = True
+    out = model(si, pi, pm)
+    assert out.shape == (B, 1)
+    assert model.count_parameters() == 12 * 48 + 48 + 48 + 1  # 673
+    # zero-initialized like the linear probe: starts at the target mean
+    assert torch.allclose(out, torch.zeros_like(out))
+
+
+def test_inventory_split_smoke_run(monkeypatch, tmp_path):
+    """Full CLI path with the new MLP arm and inventory-split reporting,
+    writing to throwaway files (canonical results stay untouched)."""
+    import csv
+    import sys
+
+    import experiments.exp_relationship_ablations as runner
+
+    results = tmp_path / "results.csv"
+    detail = tmp_path / "inventory.csv"
+    monkeypatch.setattr(runner, "RESULTS_FILE", str(results))
+    monkeypatch.setattr(runner, "INVENTORY_SPLIT_FILE", str(detail))
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    monkeypatch.setattr(sys, "argv", [
+        "exp", "--target", "coordination", "--seeds", "0", "--epochs", "1",
+        "--arm", "material_only_mlp", "--limit-train", "16",
+        "--inventory-split",
+    ])
+    runner.main()
+
+    rows = list(csv.DictReader(open(results)))
+    assert len(rows) == 1
+    assert rows[0]["arm"] == "material_only_mlp"
+    assert rows[0]["params"] == "673"
+    assert rows[0]["n"] == "120"
+
+    detail_rows = list(csv.DictReader(open(detail)))
+    subsets = {r["subset"] for r in detail_rows}
+    assert subsets <= {"seen", "unseen"}
+    assert detail_rows  # at least one subset recorded
+    # subsets must partition the val set
+    assert sum(int(r["n"]) for r in detail_rows) == 120
