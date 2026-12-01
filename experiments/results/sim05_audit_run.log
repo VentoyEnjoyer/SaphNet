@@ -1,0 +1,26 @@
+SIM-0.5 dataset split-leakage audit
+csv: /home/oliver/Downloads/dataset_clamped.csv
+rows: 50489 unique (0 duplicates removed)
+protocol: split_rows(seed=1234, val_fraction=0.1)
+
+row-wise split: train=45440 val=5049
+[1] exact-duplicate positions across splits: 0 (pipeline guarantee: must be 0)
+[2] 1-ply leakage: val positions that are a legal successor of a train position: 98 (1.94%)
+    train positions that are a legal successor of a val position: 85 (0.19%)
+    => 183 of 50489 positions are within 1 ply of the opposite split (0.36%)
+[3] 2-ply estimate: 7 val positions reachable in exactly 2 plies from a 2000-position train sample (extrapolated ≈ 159 positions, 3.1% of val)
+[4] game provenance: 16466 (event, site, date, round) groups; largest 108 positions; 4242 val positions (84.02%) share a game key with train
+[5] connectivity: 49345 components; largest 49; singletons 48778
+
+FIX — component-aware split: train=45440 val=5049
+     1-ply leakage: 0 (must be 0: no component straddles the boundary)
+     2-ply leakage is possible only *within* a component and no component is split, so residual adjacency is zero by construction
+
+target distribution (evaluation_white_cp):
+  row-wise  train n=45440 mean=+30.0cp std=419.6cp
+  row-wise  val   n=5049 mean=+32.2cp std=423.7cp
+  comp-split train n=45440 mean=+30.5cp std=421.3cp
+  comp-split val   n=5049 mean=+28.3cp std=408.3cp
+
+audit runtime: 273s
+verdict: row-wise split DOES leak 1-ply adjacency; use the component-aware split for headline numbers
