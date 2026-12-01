@@ -1,7 +1,7 @@
 # SIM-0.5 — Inference & Engine Integration Design
 
 **Scope:** requirements and design for later engine integration. **No UCI or
-BCI is implemented in SIM-0.5.**
+ACI implementation in SIM-0.5.**
 
 This document records what a future caller (Alpine search) needs from
 SaphNet, based on the *existing* implementation as measured in the SIM-0.4/
@@ -63,7 +63,7 @@ Requirements to satisfy before freezing this API:
 ## 4. Non-goals
 
 - No UCI protocol.
-- No BCI protocol.
+- No ACI protocol (the engine's Alpine Chess Interface).
 - No search integration.
 - No NNUE-style incremental updates.
 - No C++ implementation.

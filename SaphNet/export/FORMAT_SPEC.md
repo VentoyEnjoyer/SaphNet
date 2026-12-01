@@ -5,7 +5,7 @@ reader), exercised by `Tests/test_saphnet_export.py`.
 
 PyTorch is SaphNet's *training* environment. `.saphnet` is the *deployment*
 artifact: a self-describing, versioned binary consumed directly by the native
-inference runtime (Alpine Engine 1.0.0 / Breeze 6). It carries the trained
+inference runtime (Alpine Engine 1.0.0). It carries the trained
 parameters **and** the computation contract — the relational architecture's
 binding, masks, and normalization conventions — because parameters alone do
 not implement inference.

@@ -3,7 +3,7 @@
 
 SaphNet owns its own deployment format. PyTorch remains the *training*
 environment; ``.saphnet`` is the portable artifact consumed later by the
-native inference runtime (Alpine Engine / Breeze 6).
+native inference runtime (Alpine Engine).
 
 Design constraints (see ``SaphNet/export/FORMAT_SPEC.md`` for the normative
 specification):

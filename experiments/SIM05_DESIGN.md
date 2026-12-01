@@ -86,4 +86,4 @@ attack/defense channels rather than to occupancy alone.
 4. `experiments/exp_relationship_ablations.py` — the ablation runner.
 5. Multi-seed runs → `experiments/results/SIM05_REPORT.md`.
 6. `experiments/SIM05_INTEGRATION_DESIGN.md` — inference/integration
-   requirements only (no UCI/BCI implementation).
+   requirements only (no UCI/ACI implementation).

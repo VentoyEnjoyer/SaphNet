@@ -1,7 +1,7 @@
 # SaphNet export — `.saphnet` native model format
 
 PyTorch is the training environment; `.saphnet` is the portable deployment
-artifact for the native inference runtime (Alpine Engine 1.0.0 / Breeze 6).
+artifact for the native inference runtime (Alpine Engine 1.0.0).
 See `FORMAT_SPEC.md` for the normative binary specification (header layout,
 metadata, tensor directory, payload, integrity, the computation contract,
 and C++ loader pseudocode).
