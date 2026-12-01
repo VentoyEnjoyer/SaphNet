@@ -70,8 +70,14 @@ CH_NAMES = (
     "opp_passed_pawn", "opp_isolated_pawn", "opp_doubled_pawn",
     "opp_connected_pawn", "opp_backward_pawn",
 )
-CHANNEL_COUNT = len(CH_NAMES)  # 32
+CHANNEL_COUNT = len(CH_NAMES)  # 37
 RELATIONSHIP_DIM = CHANNEL_COUNT
+
+#: Version of the relationship-descriptor *generation* (the 37 channels above,
+#: STM-relative piece-type ordering and value conventions). Recorded verbatim
+#: in ``.saphnet`` files so a native runtime can refuse files whose descriptor
+#: generation it does not implement. Bump when channel semantics change.
+DESCRIPTOR_VERSION = "chess-37-1.0"
 
 # Convenience handles (avoid magic numbers at call sites)
 TGT_OCC_STM = CH_NAMES.index("tgt_occ_stm")

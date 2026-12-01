@@ -1,0 +1,29 @@
+SaphNet export validation
+checkpoint: runs/sim02-baseline/best.pt
+export    : SaphNet/export/sn-15db97f7336a.saphnet
+
+[1] parameter completeness
+    checkpoint tensors : 34 trained / 34 in model
+    parameters         : 94,529
+    all trained        : True
+    round-trip         : EXACT (bitwise tensor equality)
+[2] serialization round-trip (values)
+    PASS — 34 tensors compared bitwise
+[3] corruption handling
+    PASS truncated_mid_payload            expect BAD_FILE_SIZE                    OK
+    PASS bad_magic                        expect BAD_MAGIC                        OK
+    PASS unsupported_format_version       expect UNSUPPORTED_FORMAT_VERSION       OK
+    PASS unsupported_arch_version         expect UNSUPPORTED_ARCH_VERSION         OK
+    PASS bad_header_size                  expect MALFORMED_HEADER                 OK
+    PASS bad_file_size                    expect BAD_FILE_SIZE                    OK
+    PASS swapped_section_offsets          expect BAD_SECTION_OFFSETS              OK
+    PASS corrupted_payload_byte           expect CHECKSUM_MISMATCH                OK
+    PASS empty_file                       expect TRUNCATED_FILE                   OK
+[4] architectural compatibility
+    PASS descriptor tampering rejected: INCOMPATIBLE_DESCRIPTOR
+[5] inference parity (rebuild from file, evaluate real positions)
+    PASS — worst abs deviation 0.00e+00 over 8 positions (tolerance 1e-5; parameters are bitwise exact, see round-trip)
+[6] reproducibility (export twice, compare bytes)
+    PASS — byte-identical re-export
+
+RESULT: PASS
