@@ -20,6 +20,16 @@ For each target family, trains the **unmodified** SIM-0.2 model under:
                        the descriptors at all?")
   no_<group>           one descriptor group zeroed (train and eval)
 
+SIM-0.5.1 adds per-group variants of the same instruments (currently used for
+the tactical pawn-structure investigation):
+
+  eval_zeroed:<group>     train full, zero ONE group at eval only
+  eval_permuted:<group>   train full, permute ONE group's channels between
+                          validation positions at eval only (all other
+                          channels stay attached to their own position)
+  randomized:<group>      train with ONE group's channels scrambled (same
+                          distribution, no chess structure), evaluate full
+
 Multiple seeds per arm; per-seed rows plus a mean/std summary are written to
 `experiments/results/sim05_ablations.csv`.
 
@@ -195,10 +205,15 @@ class LinearProbe(nn.Module):
         return sum(p.numel() for p in self.parameters() if p.requires_grad)
 
 
-def apply_arm(batch, device, ablate_group=None, randomize=False):
+def apply_arm(batch, device, ablate_group=None, randomize=False,
+              randomize_group=None):
     """
     Apply the requested descriptor treatment to a ``sim03_harness.Batch`` and
     return the flat argument tuple for the model.
+
+    ``randomize_group`` restricts randomization to ONE descriptor group's
+    channels (SIM-0.5.1 instrument: "does training with this group scrambled
+    hurt?"), leaving all other channels untouched.
     """
     from SaphNet.chess.tasks import ablate
 
@@ -210,13 +225,41 @@ def apply_arm(batch, device, ablate_group=None, randomize=False):
         rels = ablate(rels, ablate_group)
     if randomize:
         g = torch.Generator(device="cpu").manual_seed(123)
-        rels = {k: (torch.randn(v.shape, generator=g).to(v.device) * v.std()
-                    + v.mean()).clamp(0.0, 1.0) for k, v in rels.items()}
+        if randomize_group is None:
+            rels = {k: (torch.randn(v.shape, generator=g).to(v.device) * v.std()
+                        + v.mean()).clamp(0.0, 1.0) for k, v in rels.items()}
+        else:
+            rels = {k: randomize_channels(v, randomize_group, g)
+                    for k, v in rels.items()}
     return (
         batch.square_indices.to(device), batch.piece_indices.to(device),
         batch.piece_mask.to(device), rels["sq_sq_rel"], rels["sq_pc_rel"],
         rels["pc_sq_rel"], rels["pc_pc_rel"],
     )
+
+
+# channel mask cache for the per-group instruments
+_GROUP_MASKS: dict[str, torch.Tensor] = {}
+
+
+def group_mask(group: str) -> torch.Tensor:
+    """37-dim mask: 1.0 on `group`'s channels, 0.0 elsewhere (cached)."""
+    if group not in _GROUP_MASKS:
+        from SaphNet.chess.tasks import DESCRIPTOR_GROUPS
+        mask = torch.zeros(37)
+        for c in DESCRIPTOR_GROUPS[group]:
+            mask[c] = 1.0
+        _GROUP_MASKS[group] = mask
+    return _GROUP_MASKS[group]
+
+
+def randomize_channels(t: torch.Tensor, group: str, gen) -> torch.Tensor:
+    """Scramble ONLY `group`'s channels of `t`; all other channels pass
+    through unchanged. Within-channel distribution is preserved."""
+    mask = group_mask(group).to(t.device)
+    scrambled = (torch.randn(t.shape, generator=gen).to(t.device) * t.std()
+                 + t.mean()).clamp(0.0, 1.0)
+    return mask * scrambled + (1.0 - mask) * t
 
 def evaluate_split(model, records, cfg: Cfg, *, device, ablate_group=None,
                    randomize=False, seed=0) -> tuple[torch.Tensor, torch.Tensor]:
@@ -236,16 +279,41 @@ def evaluate_split(model, records, cfg: Cfg, *, device, ablate_group=None,
     for rec in records["val"]:
         batch, targets, _mask = rec.to(device)
         batches.append((batch, targets))
+
+    perm = None
     if ablate_group == "permuted":
+        # whole-position permutation (SIM-0.5 instrument)
         g = torch.Generator().manual_seed(seed)
         perm = torch.randperm(len(batches), generator=g).tolist()
         batches = [(batches[perm[i]][0], batches[i][1])
                    for i in range(len(batches))]
 
+    group_permuted = None
+    if isinstance(ablate_group, str) and ablate_group.startswith("permuted:"):
+        # per-group permutation (SIM-0.5.1 instrument): only this group's
+        # channels come from the swapped position; every other channel stays
+        # attached to its own position.
+        group_permuted = ablate_group.split(":", 1)[1]
+        g = torch.Generator().manual_seed(seed)
+        perm = torch.randperm(len(batches), generator=g).tolist()
+
     pred_list, target_list = [], []
     with torch.no_grad():
-        for batch, targets in batches:
-            if ablate_group != "permuted":
+        for i, (batch, targets) in enumerate(batches):
+            if group_permuted is not None:
+                donor = batches[perm[i]][0]
+                si = batch.square_indices
+                pi = batch.piece_indices
+                pm = batch.piece_mask
+                a = mix_group(batch.sq_sq_rel, donor.sq_sq_rel,
+                              group_permuted)
+                b_ = mix_group(batch.sq_pc_rel, donor.sq_pc_rel,
+                               group_permuted)
+                c = mix_group(batch.pc_sq_rel, donor.pc_sq_rel,
+                              group_permuted)
+                d_ = mix_group(batch.pc_pc_rel, donor.pc_pc_rel,
+                               group_permuted)
+            elif ablate_group != "permuted":
                 si, pi, pm, a, b_, c, d_ = apply_arm(batch, device,
                                                      ablate_group, randomize)
             else:
@@ -262,24 +330,70 @@ def evaluate_split(model, records, cfg: Cfg, *, device, ablate_group=None,
     return torch.cat(pred_list), torch.cat(target_list)
 
 
+def mix_group(own: torch.Tensor, donor: torch.Tensor, group: str) -> torch.Tensor:
+    """`own` tensor with only `group`'s channels taken from `donor`."""
+    mask = group_mask(group).to(own.device)
+    return mask * donor + (1.0 - mask) * own
+
+
+def parse_arm(arm: str) -> dict:
+    """Map an arm name to its train-time and eval-time descriptor treatments.
+
+    Treatments are dicts with keys ``ablate_group``, ``randomize``,
+    ``randomize_group``; the eval treatment may differ from the train
+    treatment (the eval-only instruments). Accepted forms:
+      full | baseline | material_only*      no treatment anywhere
+      zeroed | randomized | no_<group>      same treatment at train and eval
+      eval_zeroed | eval_permuted           train full, disable at eval
+      eval_zeroed:<group>                   train full, zero ONE group at eval
+      eval_permuted:<group>                 train full, permute ONE group at eval
+      randomized:<group>                    train with ONE group scrambled,
+                                            evaluate with full descriptors
+    """
+    def plan(ablate_group=None, randomize=False, randomize_group=None) -> dict:
+        return {"ablate_group": ablate_group, "randomize": randomize,
+                "randomize_group": randomize_group}
+
+    if arm in ("full", "baseline", "material_only", "material_only_mlp"):
+        return {"train": plan(), "eval": plan()}
+    if arm == "zeroed":
+        both = plan(ablate_group="__all__")
+        return {"train": dict(both), "eval": dict(both)}
+    if arm == "randomized":
+        both = plan(randomize=True)
+        return {"train": dict(both), "eval": dict(both)}
+    if arm.startswith("randomized:"):
+        group = arm.split(":", 1)[1]
+        return {"train": plan(randomize=True, randomize_group=group),
+                "eval": plan()}
+    if arm.startswith("no_"):
+        group = arm[len("no_"):]
+        both = plan(ablate_group=group)
+        return {"train": dict(both), "eval": dict(both)}
+    if arm == "eval_zeroed":
+        return {"train": plan(), "eval": plan(ablate_group="__all__")}
+    if arm == "eval_permuted":
+        return {"train": plan(), "eval": plan(ablate_group="permuted")}
+    if arm.startswith("eval_zeroed:"):
+        return {"train": plan(), "eval": plan(ablate_group=arm.split(":", 1)[1])}
+    if arm.startswith("eval_permuted:"):
+        return {"train": plan(),
+                "eval": plan(ablate_group="permuted:" + arm.split(":", 1)[1])}
+    raise ValueError(f"unknown arm: {arm!r}")
+
+
 def run_arm(model, records, cfg: Cfg, *, device, arm: str, seed: int = 0
             ) -> tuple[torch.Tensor, torch.Tensor]:
     """Train and evaluate one ablation arm (returns val predictions, targets).
 
     Training-time and evaluation-time descriptor treatments are separate:
-    ``eval_zeroed``/``eval_permuted`` train on full descriptors and disable
-    them only at evaluation, which isolates "how much does the *trained*
-    model read the descriptors" from "what can a model trained without them
-    learn".
+    ``eval_*`` arms train on full descriptors and disable them only at
+    evaluation, isolating "how much does the *trained* model read the
+    descriptors" from "what can a model trained without them learn".
     """
-    ablate_group = None
-    randomize = False
-    if arm == "zeroed":
-        ablate_group = "__all__"
-    elif arm == "randomized":
-        randomize = True
-    elif arm.startswith("no_"):
-        ablate_group = arm.replace("no_", "")
+    treatments = parse_arm(arm)
+    tr = treatments["train"]
+    ev = treatments["eval"]
 
     loss_fn = nn.SmoothL1Loss()
     optimizer = torch.optim.AdamW(model.parameters(), lr=cfg.lr,
@@ -289,21 +403,17 @@ def run_arm(model, records, cfg: Cfg, *, device, arm: str, seed: int = 0
         model.train()
         for rec in records["train"]:
             batch, targets, _mask = rec.to(device)
-            si, pi, pm, a, b_, c, d_ = apply_arm(batch, device, ablate_group,
-                                                 randomize)
+            si, pi, pm, a, b_, c, d_ = apply_arm(
+                batch, device, tr["ablate_group"], tr["randomize"],
+                tr["randomize_group"])
             optimizer.zero_grad(set_to_none=True)
             loss_fn(model(si, pi, pm, a, b_, c, d_), targets).backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
             optimizer.step()
 
-    eval_ablate, eval_randomize = ablate_group, randomize
-    if arm == "eval_zeroed":
-        eval_ablate = "__all__"
-    elif arm == "eval_permuted":
-        eval_ablate = "permuted"
     return evaluate_split(model, records, cfg, device=device,
-                          ablate_group=eval_ablate, randomize=eval_randomize,
-                          seed=seed)
+                          ablate_group=ev["ablate_group"],
+                          randomize=ev["randomize"], seed=seed)
 
 
 def build_model_for_arm(arm: str, cfg: Cfg, device):

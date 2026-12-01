@@ -28,9 +28,11 @@ RESULTS_FILE = "experiments/results/sim05_ablations.csv"
 INVENTORY_FILE = "experiments/results/sim05_inventory_split.csv"
 
 TARGET_ORDER = ["king_safety", "king_safety_residual", "tactical",
-                "coordination"]
+                "coordination", "attack", "defense"]
 ARM_ORDER = ["full", "material_only", "material_only_mlp", "baseline",
-             "zeroed", "randomized", "eval_zeroed", "eval_permuted"]
+             "zeroed", "randomized", "eval_zeroed", "eval_permuted",
+             "no_pawn_structure", "eval_zeroed:pawn_structure",
+             "eval_permuted:pawn_structure", "randomized:pawn_structure"]
 ARM_QUESTION = {
     "full": "reference (SIM + full descriptors)",
     "material_only": "composition-only LINEAR (13 params)",
@@ -40,6 +42,10 @@ ARM_QUESTION = {
     "randomized": "trained AND evaluated per-channel randomized",
     "eval_zeroed": "trained full, evaluated zeroed",
     "eval_permuted": "trained full, evaluated position-wise permuted",
+    "no_pawn_structure": "pawn_structure group zeroed (train+eval)",
+    "eval_zeroed:pawn_structure": "trained full, pawn group zeroed at eval",
+    "eval_permuted:pawn_structure": "trained full, pawn group permuted at eval",
+    "randomized:pawn_structure": "trained with pawn group scrambled, eval full",
 }
 
 

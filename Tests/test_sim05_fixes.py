@@ -518,3 +518,100 @@ def test_pipeline_cli_exposes_group_split_flag():
     assert args.group_split is True
     args = build_parser().parse_args(["train", "--dataset", "x.csv"])
     assert args.group_split is False
+
+
+# ---------------------------------------------------------------------------
+# 9. SIM-0.5.1 per-group instruments (tactical pawn-structure investigation)
+# ---------------------------------------------------------------------------
+
+def test_parse_arm_treatments():
+    from experiments.exp_relationship_ablations import parse_arm
+
+    assert parse_arm("full")["train"] == parse_arm("full")["eval"]
+    assert parse_arm("full")["train"]["ablate_group"] is None
+    for arm in ("zeroed", "randomized", "no_defense"):
+        assert parse_arm(arm)["train"] == parse_arm(arm)["eval"]
+    assert parse_arm("no_defense")["train"]["ablate_group"] == "defense"
+    # eval-only arms train full and disable at eval
+    assert parse_arm("eval_zeroed")["train"]["ablate_group"] is None
+    assert parse_arm("eval_zeroed")["eval"]["ablate_group"] == "__all__"
+    assert parse_arm("eval_permuted")["eval"]["ablate_group"] == "permuted"
+    assert parse_arm("eval_zeroed:pawn_structure")["eval"]["ablate_group"] == "pawn_structure"
+    assert parse_arm("eval_permuted:pawn_structure")["eval"]["ablate_group"] == "permuted:pawn_structure"
+    # train-scrambled-one-group evaluates with full descriptors
+    t = parse_arm("randomized:pawn_structure")
+    assert t["train"]["randomize"] is True
+    assert t["train"]["randomize_group"] == "pawn_structure"
+    assert t["eval"] == {"ablate_group": None, "randomize": False,
+                         "randomize_group": None}
+    with pytest.raises(ValueError):
+        parse_arm("not_an_arm")
+
+
+def test_group_mask_and_mix_group():
+    from experiments.exp_relationship_ablations import group_mask, mix_group
+    from SaphNet.chess.tasks import DESCRIPTOR_GROUPS
+
+    mask = group_mask("pawn_structure")
+    assert mask.shape == (37,)
+    assert int(mask.sum()) == len(DESCRIPTOR_GROUPS["pawn_structure"])
+    channels = DESCRIPTOR_GROUPS["pawn_structure"]
+    for c in channels:
+        assert mask[c] == 1.0
+    others = [c for c in range(37) if c not in channels]
+    assert all(mask[c] == 0.0 for c in others)
+
+    own = torch.randn(2, 3, 37)
+    donor = torch.randn(2, 3, 37)
+    mixed = mix_group(own, donor, "pawn_structure")
+    assert torch.equal(mixed[..., others], own[..., others])
+    assert torch.equal(mixed[..., channels], donor[..., channels])
+
+
+def test_randomize_channels_touches_only_the_group():
+    from experiments.exp_relationship_ablations import (
+        group_mask,
+        randomize_channels,
+    )
+    from SaphNet.chess.tasks import DESCRIPTOR_GROUPS
+
+    gen = torch.Generator().manual_seed(0)
+    t = torch.rand(1, 4, 4, 37, generator=gen)
+    before_other = t[..., [c for c in range(37)
+                           if c not in DESCRIPTOR_GROUPS["pawn_structure"]]].clone()
+    out = randomize_channels(t, "pawn_structure", gen)
+    assert out.shape == t.shape
+    assert torch.equal(out[..., [c for c in range(37)
+                                 if c not in DESCRIPTOR_GROUPS["pawn_structure"]]],
+                       before_other)
+    assert (out >= 0).all() and (out <= 1).all()
+    assert not torch.equal(out[..., DESCRIPTOR_GROUPS["pawn_structure"]],
+                           t[..., DESCRIPTOR_GROUPS["pawn_structure"]])
+
+
+def test_per_group_permuted_eval_keeps_other_channels_attached():
+    """eval_permuted:<group>: only that group's channels move between
+    positions; models can detect the wiring because a descriptor echo on the
+    group sees the donor's values while everything else stays put."""
+    import experiments.exp_relationship_ablations as runner
+
+    class _PawnEcho(nn.Module):
+        def forward(self, si, pi, pm, a, b_, c, d_):
+            from experiments.exp_relationship_ablations import group_mask
+            m = group_mask("pawn_structure")
+            return (d_ * m).sum(dim=(1, 2, 3)).reshape(-1, 1)
+
+    n = 5
+    records = {"val": _records(n)}
+    model = _PawnEcho()
+    ref_p, ref_t = evaluate_split(model, records, cfg=None,
+                                  device=torch.device("cpu"))
+    perm_p, perm_t = evaluate_split(model, records, cfg=None,
+                                    device=torch.device("cpu"),
+                                    ablate_group="permuted:pawn_structure",
+                                    seed=0)
+    assert not torch.allclose(perm_p, ref_p)
+    assert torch.allclose(perm_t, ref_t)
+    # every permuted prediction equals SOME position's unpermuted pawn sum
+    for v in perm_p.flatten().tolist():
+        assert any(abs(v - r) < 1e-6 for r in ref_p.flatten().tolist())
