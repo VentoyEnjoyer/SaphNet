@@ -252,7 +252,7 @@ The test suite (131 tests) validates:
 | Parameter-mode evidence is synthetic-task only | Chess-specific re-comparison in `experiments/exp_chess_task.py` |
 | No incremental/NNUE-style updates | Not planned (different paradigm) |
 | No C++ inference engine | Later milestone |
-| No UCI/BCI integration | Separate components |
+| No UCI/ACI integration | Separate components |
 
 ---
 
@@ -263,7 +263,7 @@ The test suite (131 tests) validates:
 | **SIM-0.2** | Chess-aware relationship descriptor generation |
 | **SIM-0.3** | Training pipeline with Stockfish evaluations |
 | **SIM-0.4** | Architectural search: dimension scaling, block depth |
-| **SIM-0.5** | Integration with Alpine search (UCI/BCI) |
+| **SIM-0.5** | Integration with Alpine search (UCI/ACI) |
 | **SIM-1.0** | Production inference optimization (quantization, C++) |
 
 ---
