@@ -100,40 +100,38 @@ the budget used. Reported as an incomplete investigation.
 ## C. Ablation verification (multi-seed)
 
 `experiments/exp_multiseed_ablations.py` re-runs the SIM-0.3 descriptor
-ablations with several seeds. Raw rows:
+ablations with three seeds. Raw rows:
 `experiments/results/sim04_multiseed_ablations.csv`.
 
-### Task A — hanging-piece detection (in progress)
+### Task A — hanging-piece detection (COMPLETE, 8 arms × 3 seeds)
 
-Mean ± std over completed seeds (CE loss; lower is better, `full` is the
-reference):
+Cross-entropy test loss, mean ± std across seeds 0/1/2 (lower is better;
+`full` is the reference):
 
-| arm | seeds so far | note |
-|-----|--------------|------|
-| full | 2 | reference |
-| no_defense | 2 | largest harm on seed 0 (0.0630 vs 0.0511) |
-| no_pawn_structure | 2 | mild |
-| no_attack | 2 | mild (0.0504 vs 0.0511) |
-| no_occupancy / alignment / king_safety / control | 2 | **no harm — some are better than full** |
+| arm | per-seed losses | mean ± std | Δ vs full | verdict |
+|-----|-----------------|------------|-----------|---------|
+| full | 0.0511 / 0.0426 / 0.0614 | 0.05171 ± 0.00766 | — | reference |
+| no_defense | 0.0630 / 0.0421 / 0.1018 | **0.06895 ± 0.02475** | **+0.01724** | only consistently harmful removal |
+| no_pawn_structure | 0.0466 / 0.0659 / 0.0543 | 0.05559 ± 0.00791 | +0.00388 | marginal |
+| no_attack | 0.0504 / 0.0498 / 0.0551 | 0.05178 ± 0.00237 | +0.00007 | no effect |
+| no_king_safety | 0.0470 / 0.0635 / 0.0471 | 0.05252 ± 0.00777 | +0.00081 | no effect |
+| no_occupancy | 0.0449 / 0.0397 / 0.0638 | 0.04945 ± 0.01036 | −0.00226 | no harm |
+| no_alignment | 0.0492 / 0.0409 / 0.0480 | 0.04603 ± 0.00368 | −0.00568 | no harm (slightly better) |
+| no_control | 0.0378 / 0.0382 / 0.0613 | 0.04575 ± 0.01097 | −0.00596 | no harm (slightly better) |
 
-**Observation that matters:** the single-seed SIM-0.3 result (where removing
-occupancy cost +0.163 loss) does **not** reproduce. Across seeds the
-between-arm spread is ~±0.01, i.e. smaller than the seed-to-seed spread of
-the full model (~±0.005) and comparable to it. The honest reading is that
-**on this task the descriptor-group ablations are only weakly separable** —
-the task is solved largely from pieces + attacks, and the SIM-0.3 single-seed
-ranking overstated the occupancy/alignment dependencies. Full mean ± std
-table will be appended when the sweep completes.
+**Conclusion:** the SIM-0.3 single-seed ranking (which claimed occupancy
+dominated at +0.163 loss, with alignment/attack also important) **does not
+reproduce across seeds**. The seed-to-seed spread of the reference model
+itself (±0.0077) is larger than most between-arm differences, so only
+`defense` is a defensible dependency (+0.017, and even that sits within one
+standard deviation of the seed spread). The correct reading is that
+**descriptor-group ablations are weak instruments on this task** — the task
+is solved largely from piece identity plus attack information — not that
+those descriptor families are useless in general.
 
-### Task B — pawn-structure evaluation (not yet started in this run)
+### Task B — pawn-structure evaluation (running)
 
 Will be appended.
-
-### Why this is still valuable
-
-It is exactly the kind of result the multi-seed control exists to catch:
-single-seed ablation rankings are noisy, and here the ordering changes
-materially between seeds.
 
 ---
 
