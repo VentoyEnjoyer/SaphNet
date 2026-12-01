@@ -179,6 +179,74 @@ def split_rows(rows: list[dict], val_fraction: float, seed: int
     return train_rows, val_rows
 
 
+def group_split_rows(rows: list[dict], val_fraction: float, seed: int,
+                     group_fn=None) -> tuple[list[dict], list[dict]]:
+    """
+    Group-aware deterministic train/validation split.
+
+    Row-wise shuffling splits *positions*; when positions are drawn from games,
+    two rows one ply apart can land in opposite halves, and a model that has
+    seen a position's immediate predecessor has effectively seen the position.
+    This variant assigns whole **groups** (game-provenance, or any partition
+    ``group_fn`` provides) to one side or the other, so no group is ever split
+    across the boundary. Groups are shuffled with the same seeded generator
+    semantics as :func:`split_rows` and greedily assigned to validation until
+    the requested row fraction is reached (deterministic given ``seed``).
+
+    ``group_fn(row)`` must return a hashable group key. Defaults to the PGN
+    provenance tuple (event, site, date, round) when those columns exist.
+    """
+    if not 0.0 < val_fraction < 1.0:
+        raise ValueError(f"val_fraction must be in (0, 1), got {val_fraction}")
+    if not rows:
+        raise ValueError("cannot split an empty dataset")
+
+    def default_group(row: dict) -> tuple:
+        return (row.get("event"), row.get("site"), row.get("date"),
+                row.get("round"))
+
+    key_fn = group_fn or default_group
+
+    groups: "OrderedDict[tuple, list[dict]]" = OrderedDict()
+    for row in rows:
+        groups.setdefault(key_fn(row), []).append(row)
+
+    generator = torch.Generator().manual_seed(seed)
+    keys = list(groups.keys())
+    order = torch.randperm(len(keys), generator=generator).tolist()
+
+    n_val_target = int(round(len(rows) * val_fraction))
+    val_rows: list[dict] = []
+    val_keys: set = set()
+    n_val = 0
+    for i in order:
+        if n_val >= n_val_target and val_keys:
+            break
+        key = keys[i]
+        val_keys.add(key)
+        val_rows.extend(groups[key])
+        n_val += len(groups[key])
+    if not val_rows:
+        raise ValueError(
+            f"validation split would be empty ({len(rows)} rows, val_fraction="
+            f"{val_fraction:.4f}); groups are too coarse for this fraction")
+    if n_val == len(rows):
+        raise ValueError(
+            f"training split would be empty ({len(rows)} rows, val_fraction="
+            f"{val_fraction:.4f}); groups are too coarse for this fraction")
+
+    val_ids = {id(r) for r in val_rows}
+    train_rows = [r for r in rows if id(r) not in val_ids]
+
+    train_keys = {r["position_key"] for r in train_rows}
+    overlap = [r["position_key"] for r in val_rows
+               if r["position_key"] in train_keys]
+    if overlap:
+        raise RuntimeError(
+            f"split leakage: {len(overlap)} position(s) appear in both splits")
+    return train_rows, val_rows
+
+
 # ---------------------------------------------------------------------------
 # Tensor generation with caching
 # ---------------------------------------------------------------------------

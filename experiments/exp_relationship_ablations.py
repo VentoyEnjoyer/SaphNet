@@ -4,14 +4,29 @@ SIM-0.5 Phase 4 — relationship-sensitive ablations.
 For each target family, trains the **unmodified** SIM-0.2 model under:
 
   full                 full descriptors (reference)
-  zeroed               all descriptors zero
-  randomized           same shapes, shuffled values (no chess structure)
-  no_<group>           one descriptor group zeroed
-  no_expected          every group the target is expected to need, zeroed
+  material_only        piece-count histogram only (composition-only baseline)
   baseline             linear probe over the pooled descriptor channels
+  zeroed               all descriptors zero (train *and* eval)
+  randomized           same shapes, shuffled values, independent per channel
+                       (train *and* eval; known flaw: can build impossible
+                       channel combinations → distribution shift)
+  eval_zeroed          trained on full descriptors, evaluated with every
+                       descriptor tensor zeroed
+  eval_permuted        trained on full descriptors, evaluated with whole
+                       position inputs swapped between validation positions
+                       (position-wise tensor permutation: within-position
+                       consistency is preserved, cross-position identity is
+                       broken — the sharp instrument for "does the model read
+                       the descriptors at all?")
+  no_<group>           one descriptor group zeroed (train and eval)
 
 Multiple seeds per arm; per-seed rows plus a mean/std summary are written to
 `experiments/results/sim05_ablations.csv`.
+
+Targets ending in ``_residual`` (currently ``king_safety_residual``) first fit
+the material-composition residualizer (see
+``experiments/relationship_targets/residual.py``) on the *training* boards, so
+the model regresses the composition-orthogonal part of the raw target.
 
 Usage:
   python -m experiments.exp_relationship_ablations --target king_safety \
@@ -43,11 +58,16 @@ from experiments.relationship_targets import (
     generate_king_safety_target,
     generate_tactical_target,
 )
-from experiments.sim03_harness import PositionRecord
+from experiments.relationship_targets.residual import (
+    MaterialResidualizer,
+    within_inventory_r2,
+)
+from experiments.sim03_harness import PieceCountBaseline, PositionRecord
 
 MODEL = ModelConfig()
 RESULTS_FILE = "experiments/results/sim05_ablations.csv"
-ARM_ORDER = ["full", "zeroed", "randomized", "baseline"]
+ARM_ORDER = ["full", "material_only", "baseline", "zeroed", "randomized",
+             "eval_zeroed", "eval_permuted"]
 ARM_ORDER += [f"no_{g}" for g in ("occupancy", "attack", "defense",
                                  "alignment", "control", "pawn_structure",
                                  "king_safety")]
@@ -59,6 +79,9 @@ TARGETS = {
     "attack": generate_attack_target,
     "defense": generate_defense_target,
 }
+
+# targets whose labels are material-residualized before training
+RESIDUAL_TARGETS = {"king_safety_residual": "king_safety"}
 
 # groups each target is *expected* to depend on (falsifiable prediction)
 EXPECTED_GROUPS = {
@@ -83,8 +106,14 @@ class Cfg:
 
 
 def build_records(target_name: str, seed: int, cfg: Cfg):
-    """Build task records (descriptors + relationship target) for one seed."""
-    gen = TARGETS[target_name]
+    """Build task records (descriptors + relationship target) for one seed.
+
+    For ``*_residual`` targets the material-composition residualizer is fit on
+    the *training* boards only (never on validation), and every record's
+    target becomes K − K̂(M(P)).
+    """
+    residualize = target_name in RESIDUAL_TARGETS
+    gen = TARGETS[RESIDUAL_TARGETS.get(target_name, target_name)]
     seen: set[str] = set()
     splits: dict[str, list] = {}
     for name, n in (("train", cfg.n_train), ("val", cfg.n_val)):
@@ -96,6 +125,24 @@ def build_records(target_name: str, seed: int, cfg: Cfg):
                 seen.add(board.fen())
                 boards.append(board)
         splits[name] = boards
+
+    if residualize:
+        residualizer = MaterialResidualizer().fit_with_fn(
+            splits["train"], gen)
+        r2_inv = within_inventory_r2(splits["train"], gen)
+        r2_model = residualizer.material_r2(splits["train"])
+        raw = [gen(b) for b in splits["train"]]
+        resid = [residualizer.residual(b) for b in splits["train"]]
+        raw_std = (sum((v - sum(raw) / len(raw)) ** 2 for v in raw)
+                   / len(raw)) ** 0.5
+        resid_std = (sum((v - sum(resid) / len(resid)) ** 2 for v in resid)
+                     / len(resid)) ** 0.5
+        print(f"  [mcke] raw target: within-inventory R^2 = {r2_inv:.3f} "
+              f"(material explains {r2_inv:.0%} of variance), "
+              f"composition-predictor train R^2 = {r2_model:.3f}; "
+              f"residual std = {resid_std:.5f} vs raw std = {raw_std:.5f}",
+              flush=True)
+        gen = residualizer.residual
 
     records = {}
     for name, boards in splits.items():
@@ -154,9 +201,60 @@ def apply_arm(batch, device, ablate_group=None, randomize=False):
         rels["pc_sq_rel"], rels["pc_pc_rel"],
     )
 
-def run_arm(model, records, cfg: Cfg, *, device, arm: str
+def evaluate_split(model, records, cfg: Cfg, *, device, ablate_group=None,
+                   randomize=False, seed=0) -> tuple[torch.Tensor, torch.Tensor]:
+    """Evaluate on the validation records under an explicit descriptor
+    treatment, independent of what the model was trained on.
+
+    ``ablate_group="permuted"`` implements position-wise tensor permutation:
+    every validation position's *entire input* (tokens + all four descriptor
+    tensors) is swapped with another validation position's, keeping each
+    target attached to its own position. Within-position structure stays
+    internally consistent (unlike per-channel randomization, which can build
+    impossible descriptor combinations); what breaks is the correspondence
+    between descriptors and target.
+    """
+    model.eval()
+    batches = []
+    for rec in records["val"]:
+        batch, targets, _mask = rec.to(device)
+        batches.append((batch, targets))
+    if ablate_group == "permuted":
+        g = torch.Generator().manual_seed(seed)
+        perm = torch.randperm(len(batches), generator=g).tolist()
+        batches = [(batches[perm[i]][0], batches[i][1])
+                   for i in range(len(batches))]
+
+    pred_list, target_list = [], []
+    with torch.no_grad():
+        for batch, targets in batches:
+            if ablate_group != "permuted":
+                si, pi, pm, a, b_, c, d_ = apply_arm(batch, device,
+                                                     ablate_group, randomize)
+            else:
+                si = batch.square_indices
+                pi = batch.piece_indices
+                pm = batch.piece_mask
+                a = batch.sq_sq_rel
+                b_ = batch.sq_pc_rel
+                c = batch.pc_sq_rel
+                d_ = batch.pc_pc_rel
+            out = model(si, pi, pm, a, b_, c, d_)
+            pred_list.append(out.detach().cpu())
+            target_list.append(targets.cpu())
+    return torch.cat(pred_list), torch.cat(target_list)
+
+
+def run_arm(model, records, cfg: Cfg, *, device, arm: str, seed: int = 0
             ) -> tuple[torch.Tensor, torch.Tensor]:
-    """Train and evaluate one ablation arm (returns val predictions, targets)."""
+    """Train and evaluate one ablation arm (returns val predictions, targets).
+
+    Training-time and evaluation-time descriptor treatments are separate:
+    ``eval_zeroed``/``eval_permuted`` train on full descriptors and disable
+    them only at evaluation, which isolates "how much does the *trained*
+    model read the descriptors" from "what can a model trained without them
+    learn".
+    """
     ablate_group = None
     randomize = False
     if arm == "zeroed":
@@ -181,22 +279,24 @@ def run_arm(model, records, cfg: Cfg, *, device, arm: str
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
             optimizer.step()
 
-    model.eval()
-    pred_list, target_list = [], []
-    with torch.no_grad():
-        for rec in records["val"]:
-            batch, targets, _mask = rec.to(device)
-            si, pi, pm, a, b_, c, d_ = apply_arm(batch, device, ablate_group,
-                                                 randomize)
-            out = model(si, pi, pm, a, b_, c, d_)
-            pred_list.append(out.detach().cpu())
-            target_list.append(targets.cpu())
-    return torch.cat(pred_list), torch.cat(target_list)
+    eval_ablate, eval_randomize = ablate_group, randomize
+    if arm == "eval_zeroed":
+        eval_ablate = "__all__"
+    elif arm == "eval_permuted":
+        eval_ablate = "permuted"
+    return evaluate_split(model, records, cfg, device=device,
+                          ablate_group=eval_ablate, randomize=eval_randomize,
+                          seed=seed)
 
 
 def build_model_for_arm(arm: str, cfg: Cfg, device):
     if arm == "baseline":
         return LinearProbe().to(device)
+    if arm == "material_only":
+        # composition-only baseline: 12-dim piece-count histogram, no
+        # descriptors, no geometry. Decisive for the "was the target solvable
+        # from composition alone?" question.
+        return PieceCountBaseline().to(device)
     return build_model(ModelConfig(hidden_dim=cfg.hidden_dim,
                                    relationship_dim=RELATIONSHIP_DIM,
                                    num_sim_blocks=cfg.num_blocks)).to(device)
@@ -204,7 +304,8 @@ def build_model_for_arm(arm: str, cfg: Cfg, device):
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--target", choices=list(TARGETS), default="king_safety")
+    parser.add_argument("--target", choices=list(TARGETS) + list(RESIDUAL_TARGETS),
+                        default="king_safety")
     parser.add_argument("--seeds", type=int, nargs="+", default=[0, 1, 2])
     parser.add_argument("--epochs", type=int, default=4)
     parser.add_argument("--arm", default=None, help="run only one arm")
@@ -231,7 +332,8 @@ def main() -> None:
             model = build_model_for_arm(arm, cfg, device)
             torch.manual_seed(seed)
             t0 = time.perf_counter()
-            p, t = run_arm(model, records, cfg, device=device, arm=arm)
+            p, t = run_arm(model, records, cfg, device=device, arm=arm,
+                           seed=seed)
             metrics = evaluate_metrics(p, t, nn.SmoothL1Loss())
             row = {"target": args.target, "seed": seed, "arm": arm,
                    "loss": round(metrics.mean_loss, 6),
@@ -260,13 +362,18 @@ def main() -> None:
     arms_present = sorted({r["arm"] for r in rows
                             if r["target"] == args.target})
     for arm in arms_present:
-        vals = [float(r["loss"]) for r in rows
-                if r["target"] == args.target and r["arm"] == arm]
+        sel = [r for r in rows
+               if r["target"] == args.target and r["arm"] == arm]
+        vals = [float(r["loss"]) for r in sel]
         if len(vals) < 2:
             continue
+        cost = (statistics.mean(float(r["runtime_s"]) for r in sel)
+                if all(r.get("runtime_s") for r in sel) else float("nan"))
+        params = int(sel[0]["params"])
         print(f"  {arm:16s} {statistics.mean(vals):.5f} ± "
               f"{statistics.pstdev(vals):.5f} (n={len(vals)}) "
-              f"Δ {statistics.mean(vals) - ref:+.5f}")
+              f"Δ {statistics.mean(vals) - ref:+.5f} "
+              f"[{params:,} params, {cost:.1f}s train/eval]")
     print(f"\nwrote {RESULTS_FILE}")
 
 
