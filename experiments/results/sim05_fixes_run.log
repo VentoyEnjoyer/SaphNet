@@ -1,0 +1,337 @@
+=== BATCH 1: king_safety decisive instruments (Tue Dec  1 09:36:09 AM CST 2026) ===
+SIM-0.5 relationship ablations: target=king_safety seeds=[0, 1, 2] on cuda
+architecture: unmodified SIM-0.2 (hidden_dim=48, 2 blocks)
+  seed=0 full             loss=0.01941
+  seed=1 full             loss=0.03797
+  seed=2 full             loss=0.05455
+
+======== SUMMARY (mean ± std over seeds) ========
+  baseline         0.16475 ± 0.04807 (n=3) Δ +0.12738 [7,105 params, 2.9s train/eval]
+  full             0.03737 ± 0.01428 (n=6) Δ +0.00000 [55,153 params, 30.9s train/eval]
+  no_alignment     0.03751 ± 0.01443 (n=3) Δ +0.00014 [55,153 params, 28.9s train/eval]
+  no_attack        0.03677 ± 0.01341 (n=3) Δ -0.00060 [55,153 params, 28.2s train/eval]
+  no_control       0.03696 ± 0.01368 (n=3) Δ -0.00041 [55,153 params, 28.4s train/eval]
+  no_defense       0.03632 ± 0.01325 (n=3) Δ -0.00105 [55,153 params, 27.1s train/eval]
+  no_king_safety   0.03666 ± 0.01429 (n=3) Δ -0.00071 [55,153 params, 26.8s train/eval]
+  no_occupancy     0.03652 ± 0.01360 (n=3) Δ -0.00085 [55,153 params, 29.5s train/eval]
+  no_pawn_structure 0.03622 ± 0.01358 (n=3) Δ -0.00115 [55,153 params, 26.9s train/eval]
+  randomized       0.03749 ± 0.01441 (n=3) Δ +0.00012 [55,153 params, 31.5s train/eval]
+  zeroed           0.03750 ± 0.01439 (n=3) Δ +0.00013 [55,153 params, 28.4s train/eval]
+
+wrote experiments/results/sim05_ablations.csv
+SIM-0.5 relationship ablations: target=king_safety seeds=[0, 1, 2] on cuda
+architecture: unmodified SIM-0.2 (hidden_dim=48, 2 blocks)
+  seed=0 material_only    loss=0.01920
+  seed=1 material_only    loss=0.03844
+  seed=2 material_only    loss=0.05287
+
+======== SUMMARY (mean ± std over seeds) ========
+  baseline         0.16475 ± 0.04807 (n=3) Δ +0.12738 [7,105 params, 2.9s train/eval]
+  full             0.03737 ± 0.01428 (n=6) Δ +0.00000 [55,153 params, 30.9s train/eval]
+  material_only    0.03684 ± 0.01379 (n=3) Δ -0.00054 [13 params, 3.6s train/eval]
+  no_alignment     0.03751 ± 0.01443 (n=3) Δ +0.00014 [55,153 params, 28.9s train/eval]
+  no_attack        0.03677 ± 0.01341 (n=3) Δ -0.00060 [55,153 params, 28.2s train/eval]
+  no_control       0.03696 ± 0.01368 (n=3) Δ -0.00041 [55,153 params, 28.4s train/eval]
+  no_defense       0.03632 ± 0.01325 (n=3) Δ -0.00105 [55,153 params, 27.1s train/eval]
+  no_king_safety   0.03666 ± 0.01429 (n=3) Δ -0.00071 [55,153 params, 26.8s train/eval]
+  no_occupancy     0.03652 ± 0.01360 (n=3) Δ -0.00085 [55,153 params, 29.5s train/eval]
+  no_pawn_structure 0.03622 ± 0.01358 (n=3) Δ -0.00115 [55,153 params, 26.9s train/eval]
+  randomized       0.03749 ± 0.01441 (n=3) Δ +0.00012 [55,153 params, 31.5s train/eval]
+  zeroed           0.03750 ± 0.01439 (n=3) Δ +0.00013 [55,153 params, 28.4s train/eval]
+
+wrote experiments/results/sim05_ablations.csv
+SIM-0.5 relationship ablations: target=king_safety seeds=[0, 1, 2] on cuda
+architecture: unmodified SIM-0.2 (hidden_dim=48, 2 blocks)
+  seed=0 eval_zeroed      loss=0.02099
+  seed=1 eval_zeroed      loss=0.03936
+  seed=2 eval_zeroed      loss=0.05861
+
+======== SUMMARY (mean ± std over seeds) ========
+  baseline         0.16475 ± 0.04807 (n=3) Δ +0.12738 [7,105 params, 2.9s train/eval]
+  eval_zeroed      0.03965 ± 0.01536 (n=3) Δ +0.00228 [55,153 params, 36.4s train/eval]
+  full             0.03737 ± 0.01428 (n=6) Δ +0.00000 [55,153 params, 30.9s train/eval]
+  material_only    0.03684 ± 0.01379 (n=3) Δ -0.00054 [13 params, 3.6s train/eval]
+  no_alignment     0.03751 ± 0.01443 (n=3) Δ +0.00014 [55,153 params, 28.9s train/eval]
+  no_attack        0.03677 ± 0.01341 (n=3) Δ -0.00060 [55,153 params, 28.2s train/eval]
+  no_control       0.03696 ± 0.01368 (n=3) Δ -0.00041 [55,153 params, 28.4s train/eval]
+  no_defense       0.03632 ± 0.01325 (n=3) Δ -0.00105 [55,153 params, 27.1s train/eval]
+  no_king_safety   0.03666 ± 0.01429 (n=3) Δ -0.00071 [55,153 params, 26.8s train/eval]
+  no_occupancy     0.03652 ± 0.01360 (n=3) Δ -0.00085 [55,153 params, 29.5s train/eval]
+  no_pawn_structure 0.03622 ± 0.01358 (n=3) Δ -0.00115 [55,153 params, 26.9s train/eval]
+  randomized       0.03749 ± 0.01441 (n=3) Δ +0.00012 [55,153 params, 31.5s train/eval]
+  zeroed           0.03750 ± 0.01439 (n=3) Δ +0.00013 [55,153 params, 28.4s train/eval]
+
+wrote experiments/results/sim05_ablations.csv
+SIM-0.5 relationship ablations: target=king_safety seeds=[0, 1, 2] on cuda
+architecture: unmodified SIM-0.2 (hidden_dim=48, 2 blocks)
+  seed=0 eval_permuted    loss=0.02061
+  seed=1 eval_permuted    loss=0.03889
+  seed=2 eval_permuted    loss=0.05455
+
+======== SUMMARY (mean ± std over seeds) ========
+  baseline         0.16475 ± 0.04807 (n=3) Δ +0.12738 [7,105 params, 2.9s train/eval]
+  eval_permuted    0.03802 ± 0.01387 (n=3) Δ +0.00065 [55,153 params, 33.4s train/eval]
+  eval_zeroed      0.03965 ± 0.01536 (n=3) Δ +0.00228 [55,153 params, 36.4s train/eval]
+  full             0.03737 ± 0.01428 (n=6) Δ +0.00000 [55,153 params, 30.9s train/eval]
+  material_only    0.03684 ± 0.01379 (n=3) Δ -0.00054 [13 params, 3.6s train/eval]
+  no_alignment     0.03751 ± 0.01443 (n=3) Δ +0.00014 [55,153 params, 28.9s train/eval]
+  no_attack        0.03677 ± 0.01341 (n=3) Δ -0.00060 [55,153 params, 28.2s train/eval]
+  no_control       0.03696 ± 0.01368 (n=3) Δ -0.00041 [55,153 params, 28.4s train/eval]
+  no_defense       0.03632 ± 0.01325 (n=3) Δ -0.00105 [55,153 params, 27.1s train/eval]
+  no_king_safety   0.03666 ± 0.01429 (n=3) Δ -0.00071 [55,153 params, 26.8s train/eval]
+  no_occupancy     0.03652 ± 0.01360 (n=3) Δ -0.00085 [55,153 params, 29.5s train/eval]
+  no_pawn_structure 0.03622 ± 0.01358 (n=3) Δ -0.00115 [55,153 params, 26.9s train/eval]
+  randomized       0.03749 ± 0.01441 (n=3) Δ +0.00012 [55,153 params, 31.5s train/eval]
+  zeroed           0.03750 ± 0.01439 (n=3) Δ +0.00013 [55,153 params, 28.4s train/eval]
+
+wrote experiments/results/sim05_ablations.csv
+SIM-0.5 relationship ablations: target=king_safety seeds=[0, 1, 2] on cuda
+architecture: unmodified SIM-0.2 (hidden_dim=48, 2 blocks)
+  seed=0 zeroed           loss=0.01932
+  seed=1 zeroed           loss=0.03862
+  seed=2 zeroed           loss=0.05457
+
+======== SUMMARY (mean ± std over seeds) ========
+  baseline         0.16475 ± 0.04807 (n=3) Δ +0.12738 [7,105 params, 2.9s train/eval]
+  eval_permuted    0.03802 ± 0.01387 (n=3) Δ +0.00065 [55,153 params, 33.4s train/eval]
+  eval_zeroed      0.03965 ± 0.01536 (n=3) Δ +0.00228 [55,153 params, 36.4s train/eval]
+  full             0.03737 ± 0.01428 (n=6) Δ +0.00000 [55,153 params, 30.9s train/eval]
+  material_only    0.03684 ± 0.01379 (n=3) Δ -0.00054 [13 params, 3.6s train/eval]
+  no_alignment     0.03751 ± 0.01443 (n=3) Δ +0.00014 [55,153 params, 28.9s train/eval]
+  no_attack        0.03677 ± 0.01341 (n=3) Δ -0.00060 [55,153 params, 28.2s train/eval]
+  no_control       0.03696 ± 0.01368 (n=3) Δ -0.00041 [55,153 params, 28.4s train/eval]
+  no_defense       0.03632 ± 0.01325 (n=3) Δ -0.00105 [55,153 params, 27.1s train/eval]
+  no_king_safety   0.03666 ± 0.01429 (n=3) Δ -0.00071 [55,153 params, 26.8s train/eval]
+  no_occupancy     0.03652 ± 0.01360 (n=3) Δ -0.00085 [55,153 params, 29.5s train/eval]
+  no_pawn_structure 0.03622 ± 0.01358 (n=3) Δ -0.00115 [55,153 params, 26.9s train/eval]
+  randomized       0.03749 ± 0.01441 (n=3) Δ +0.00012 [55,153 params, 31.5s train/eval]
+  zeroed           0.03750 ± 0.01440 (n=6) Δ +0.00013 [55,153 params, 29.0s train/eval]
+
+wrote experiments/results/sim05_ablations.csv
+SIM-0.5 relationship ablations: target=king_safety seeds=[0, 1, 2] on cuda
+architecture: unmodified SIM-0.2 (hidden_dim=48, 2 blocks)
+  seed=0 randomized       loss=0.01929
+  seed=1 randomized       loss=0.03862
+  seed=2 randomized       loss=0.05459
+
+======== SUMMARY (mean ± std over seeds) ========
+  baseline         0.16475 ± 0.04807 (n=3) Δ +0.12738 [7,105 params, 2.9s train/eval]
+  eval_permuted    0.03802 ± 0.01387 (n=3) Δ +0.00065 [55,153 params, 33.4s train/eval]
+  eval_zeroed      0.03965 ± 0.01536 (n=3) Δ +0.00228 [55,153 params, 36.4s train/eval]
+  full             0.03737 ± 0.01428 (n=6) Δ +0.00000 [55,153 params, 30.9s train/eval]
+  material_only    0.03684 ± 0.01379 (n=3) Δ -0.00054 [13 params, 3.6s train/eval]
+  no_alignment     0.03751 ± 0.01443 (n=3) Δ +0.00014 [55,153 params, 28.9s train/eval]
+  no_attack        0.03677 ± 0.01341 (n=3) Δ -0.00060 [55,153 params, 28.2s train/eval]
+  no_control       0.03696 ± 0.01368 (n=3) Δ -0.00041 [55,153 params, 28.4s train/eval]
+  no_defense       0.03632 ± 0.01325 (n=3) Δ -0.00105 [55,153 params, 27.1s train/eval]
+  no_king_safety   0.03666 ± 0.01429 (n=3) Δ -0.00071 [55,153 params, 26.8s train/eval]
+  no_occupancy     0.03652 ± 0.01360 (n=3) Δ -0.00085 [55,153 params, 29.5s train/eval]
+  no_pawn_structure 0.03622 ± 0.01358 (n=3) Δ -0.00115 [55,153 params, 26.9s train/eval]
+  randomized       0.03750 ± 0.01442 (n=6) Δ +0.00013 [55,153 params, 32.9s train/eval]
+  zeroed           0.03750 ± 0.01440 (n=6) Δ +0.00013 [55,153 params, 29.0s train/eval]
+
+wrote experiments/results/sim05_ablations.csv
+SIM-0.5 relationship ablations: target=king_safety seeds=[0, 1, 2] on cuda
+architecture: unmodified SIM-0.2 (hidden_dim=48, 2 blocks)
+  seed=0 baseline         loss=0.22100
+  seed=1 baseline         loss=0.10355
+  seed=2 baseline         loss=0.16969
+
+======== SUMMARY (mean ± std over seeds) ========
+  baseline         0.16475 ± 0.04807 (n=6) Δ +0.12738 [7,105 params, 3.2s train/eval]
+  eval_permuted    0.03802 ± 0.01387 (n=3) Δ +0.00065 [55,153 params, 33.4s train/eval]
+  eval_zeroed      0.03965 ± 0.01536 (n=3) Δ +0.00228 [55,153 params, 36.4s train/eval]
+  full             0.03737 ± 0.01428 (n=6) Δ +0.00000 [55,153 params, 30.9s train/eval]
+  material_only    0.03684 ± 0.01379 (n=3) Δ -0.00054 [13 params, 3.6s train/eval]
+  no_alignment     0.03751 ± 0.01443 (n=3) Δ +0.00014 [55,153 params, 28.9s train/eval]
+  no_attack        0.03677 ± 0.01341 (n=3) Δ -0.00060 [55,153 params, 28.2s train/eval]
+  no_control       0.03696 ± 0.01368 (n=3) Δ -0.00041 [55,153 params, 28.4s train/eval]
+  no_defense       0.03632 ± 0.01325 (n=3) Δ -0.00105 [55,153 params, 27.1s train/eval]
+  no_king_safety   0.03666 ± 0.01429 (n=3) Δ -0.00071 [55,153 params, 26.8s train/eval]
+  no_occupancy     0.03652 ± 0.01360 (n=3) Δ -0.00085 [55,153 params, 29.5s train/eval]
+  no_pawn_structure 0.03622 ± 0.01358 (n=3) Δ -0.00115 [55,153 params, 26.9s train/eval]
+  randomized       0.03750 ± 0.01442 (n=6) Δ +0.00013 [55,153 params, 32.9s train/eval]
+  zeroed           0.03750 ± 0.01440 (n=6) Δ +0.00013 [55,153 params, 29.0s train/eval]
+
+wrote experiments/results/sim05_ablations.csv
+=== BATCH 2: king_safety_residual (MCKE) (Tue Dec  1 09:46:19 AM CST 2026) ===
+SIM-0.5 relationship ablations: target=king_safety_residual seeds=[0, 1, 2] on cuda
+architecture: unmodified SIM-0.2 (hidden_dim=48, 2 blocks)
+  [mcke] raw target: within-inventory R^2 = 0.915 (material explains 92% of variance), composition-predictor train R^2 = 0.915; residual std = 0.07666 vs raw std = 0.26359
+  seed=0 full             loss=0.01857
+  [mcke] raw target: within-inventory R^2 = 0.981 (material explains 98% of variance), composition-predictor train R^2 = 0.981; residual std = 0.04165 vs raw std = 0.30574
+  seed=1 full             loss=0.04171
+  [mcke] raw target: within-inventory R^2 = 0.928 (material explains 93% of variance), composition-predictor train R^2 = 0.928; residual std = 0.06708 vs raw std = 0.24979
+  seed=2 full             loss=0.05447
+
+======== SUMMARY (mean ± std over seeds) ========
+  full             0.03825 ± 0.01486 (n=3) Δ +0.00000 [55,153 params, 32.9s train/eval]
+
+wrote experiments/results/sim05_ablations.csv
+SIM-0.5 relationship ablations: target=king_safety_residual seeds=[0, 1, 2] on cuda
+architecture: unmodified SIM-0.2 (hidden_dim=48, 2 blocks)
+  [mcke] raw target: within-inventory R^2 = 0.915 (material explains 92% of variance), composition-predictor train R^2 = 0.915; residual std = 0.07666 vs raw std = 0.26359
+  seed=0 material_only    loss=0.01844
+  [mcke] raw target: within-inventory R^2 = 0.981 (material explains 98% of variance), composition-predictor train R^2 = 0.981; residual std = 0.04165 vs raw std = 0.30574
+  seed=1 material_only    loss=0.04170
+  [mcke] raw target: within-inventory R^2 = 0.928 (material explains 93% of variance), composition-predictor train R^2 = 0.928; residual std = 0.06708 vs raw std = 0.24979
+  seed=2 material_only    loss=0.05410
+
+======== SUMMARY (mean ± std over seeds) ========
+  full             0.03825 ± 0.01486 (n=3) Δ +0.00000 [55,153 params, 32.9s train/eval]
+  material_only    0.03808 ± 0.01478 (n=3) Δ -0.00017 [13 params, 3.4s train/eval]
+
+wrote experiments/results/sim05_ablations.csv
+SIM-0.5 relationship ablations: target=king_safety_residual seeds=[0, 1, 2] on cuda
+architecture: unmodified SIM-0.2 (hidden_dim=48, 2 blocks)
+  [mcke] raw target: within-inventory R^2 = 0.915 (material explains 92% of variance), composition-predictor train R^2 = 0.915; residual std = 0.07666 vs raw std = 0.26359
+  seed=0 eval_zeroed      loss=0.03058
+  [mcke] raw target: within-inventory R^2 = 0.981 (material explains 98% of variance), composition-predictor train R^2 = 0.981; residual std = 0.04165 vs raw std = 0.30574
+  seed=1 eval_zeroed      loss=0.08973
+  [mcke] raw target: within-inventory R^2 = 0.928 (material explains 93% of variance), composition-predictor train R^2 = 0.928; residual std = 0.06708 vs raw std = 0.24979
+  seed=2 eval_zeroed      loss=0.05534
+
+======== SUMMARY (mean ± std over seeds) ========
+  eval_zeroed      0.05855 ± 0.02425 (n=3) Δ +0.02030 [55,153 params, 28.2s train/eval]
+  full             0.03825 ± 0.01486 (n=3) Δ +0.00000 [55,153 params, 32.9s train/eval]
+  material_only    0.03808 ± 0.01478 (n=3) Δ -0.00017 [13 params, 3.4s train/eval]
+
+wrote experiments/results/sim05_ablations.csv
+SIM-0.5 relationship ablations: target=king_safety_residual seeds=[0, 1, 2] on cuda
+architecture: unmodified SIM-0.2 (hidden_dim=48, 2 blocks)
+  [mcke] raw target: within-inventory R^2 = 0.915 (material explains 92% of variance), composition-predictor train R^2 = 0.915; residual std = 0.07666 vs raw std = 0.26359
+  seed=0 eval_permuted    loss=0.01854
+  [mcke] raw target: within-inventory R^2 = 0.981 (material explains 98% of variance), composition-predictor train R^2 = 0.981; residual std = 0.04165 vs raw std = 0.30574
+  seed=1 eval_permuted    loss=0.04171
+  [mcke] raw target: within-inventory R^2 = 0.928 (material explains 93% of variance), composition-predictor train R^2 = 0.928; residual std = 0.06708 vs raw std = 0.24979
+  seed=2 eval_permuted    loss=0.05447
+
+======== SUMMARY (mean ± std over seeds) ========
+  eval_permuted    0.03824 ± 0.01487 (n=3) Δ -0.00001 [55,153 params, 31.7s train/eval]
+  eval_zeroed      0.05855 ± 0.02425 (n=3) Δ +0.02030 [55,153 params, 28.2s train/eval]
+  full             0.03825 ± 0.01486 (n=3) Δ +0.00000 [55,153 params, 32.9s train/eval]
+  material_only    0.03808 ± 0.01478 (n=3) Δ -0.00017 [13 params, 3.4s train/eval]
+
+wrote experiments/results/sim05_ablations.csv
+SIM-0.5 relationship ablations: target=king_safety_residual seeds=[0, 1, 2] on cuda
+architecture: unmodified SIM-0.2 (hidden_dim=48, 2 blocks)
+  [mcke] raw target: within-inventory R^2 = 0.915 (material explains 92% of variance), composition-predictor train R^2 = 0.915; residual std = 0.07666 vs raw std = 0.26359
+  seed=0 zeroed           loss=0.01853
+  [mcke] raw target: within-inventory R^2 = 0.981 (material explains 98% of variance), composition-predictor train R^2 = 0.981; residual std = 0.04165 vs raw std = 0.30574
+  seed=1 zeroed           loss=0.04174
+  [mcke] raw target: within-inventory R^2 = 0.928 (material explains 93% of variance), composition-predictor train R^2 = 0.928; residual std = 0.06708 vs raw std = 0.24979
+  seed=2 zeroed           loss=0.05443
+
+======== SUMMARY (mean ± std over seeds) ========
+  eval_permuted    0.03824 ± 0.01487 (n=3) Δ -0.00001 [55,153 params, 31.7s train/eval]
+  eval_zeroed      0.05855 ± 0.02425 (n=3) Δ +0.02030 [55,153 params, 28.2s train/eval]
+  full             0.03825 ± 0.01486 (n=3) Δ +0.00000 [55,153 params, 32.9s train/eval]
+  material_only    0.03808 ± 0.01478 (n=3) Δ -0.00017 [13 params, 3.4s train/eval]
+  zeroed           0.03824 ± 0.01486 (n=3) Δ -0.00001 [55,153 params, 27.4s train/eval]
+
+wrote experiments/results/sim05_ablations.csv
+SIM-0.5 relationship ablations: target=king_safety_residual seeds=[0, 1, 2] on cuda
+architecture: unmodified SIM-0.2 (hidden_dim=48, 2 blocks)
+  [mcke] raw target: within-inventory R^2 = 0.915 (material explains 92% of variance), composition-predictor train R^2 = 0.915; residual std = 0.07666 vs raw std = 0.26359
+  seed=0 randomized       loss=0.01853
+  [mcke] raw target: within-inventory R^2 = 0.981 (material explains 98% of variance), composition-predictor train R^2 = 0.981; residual std = 0.04165 vs raw std = 0.30574
+  seed=1 randomized       loss=0.04174
+  [mcke] raw target: within-inventory R^2 = 0.928 (material explains 93% of variance), composition-predictor train R^2 = 0.928; residual std = 0.06708 vs raw std = 0.24979
+  seed=2 randomized       loss=0.05450
+
+======== SUMMARY (mean ± std over seeds) ========
+  eval_permuted    0.03824 ± 0.01487 (n=3) Δ -0.00001 [55,153 params, 31.7s train/eval]
+  eval_zeroed      0.05855 ± 0.02425 (n=3) Δ +0.02030 [55,153 params, 28.2s train/eval]
+  full             0.03825 ± 0.01486 (n=3) Δ +0.00000 [55,153 params, 32.9s train/eval]
+  material_only    0.03808 ± 0.01478 (n=3) Δ -0.00017 [13 params, 3.4s train/eval]
+  randomized       0.03826 ± 0.01489 (n=3) Δ +0.00001 [55,153 params, 31.4s train/eval]
+  zeroed           0.03824 ± 0.01486 (n=3) Δ -0.00001 [55,153 params, 27.4s train/eval]
+
+wrote experiments/results/sim05_ablations.csv
+SIM-0.5 relationship ablations: target=king_safety_residual seeds=[0, 1, 2] on cuda
+architecture: unmodified SIM-0.2 (hidden_dim=48, 2 blocks)
+  [mcke] raw target: within-inventory R^2 = 0.915 (material explains 92% of variance), composition-predictor train R^2 = 0.915; residual std = 0.07666 vs raw std = 0.26359
+  seed=0 baseline         loss=0.19111
+  [mcke] raw target: within-inventory R^2 = 0.981 (material explains 98% of variance), composition-predictor train R^2 = 0.981; residual std = 0.04165 vs raw std = 0.30574
+  seed=1 baseline         loss=0.07825
+  [mcke] raw target: within-inventory R^2 = 0.928 (material explains 93% of variance), composition-predictor train R^2 = 0.928; residual std = 0.06708 vs raw std = 0.24979
+  seed=2 baseline         loss=0.08639
+
+======== SUMMARY (mean ± std over seeds) ========
+  baseline         0.11858 ± 0.05139 (n=3) Δ +0.08033 [7,105 params, 3.2s train/eval]
+  eval_permuted    0.03824 ± 0.01487 (n=3) Δ -0.00001 [55,153 params, 31.7s train/eval]
+  eval_zeroed      0.05855 ± 0.02425 (n=3) Δ +0.02030 [55,153 params, 28.2s train/eval]
+  full             0.03825 ± 0.01486 (n=3) Δ +0.00000 [55,153 params, 32.9s train/eval]
+  material_only    0.03808 ± 0.01478 (n=3) Δ -0.00017 [13 params, 3.4s train/eval]
+  randomized       0.03826 ± 0.01489 (n=3) Δ +0.00001 [55,153 params, 31.4s train/eval]
+  zeroed           0.03824 ± 0.01486 (n=3) Δ -0.00001 [55,153 params, 27.4s train/eval]
+
+wrote experiments/results/sim05_ablations.csv
+=== BATCH 3: coordination (normalized) full sweep (Tue Dec  1 09:55:34 AM CST 2026) ===
+SIM-0.5 relationship ablations: target=coordination seeds=[0, 1, 2] on cuda
+architecture: unmodified SIM-0.2 (hidden_dim=48, 2 blocks)
+  seed=0 full             loss=0.00531
+  seed=0 material_only    loss=0.00450
+  seed=0 material_only_mlp loss=0.00531
+  seed=0 baseline         loss=0.03408
+  seed=0 zeroed           loss=0.00531
+  seed=0 randomized       loss=0.00538
+  seed=0 eval_zeroed      loss=0.03914
+  seed=0 eval_permuted    loss=0.00530
+  seed=0 no_occupancy     loss=0.00539
+  seed=0 no_attack        loss=0.00538
+  seed=0 no_defense       loss=0.00541
+  seed=0 no_alignment     loss=0.00537
+  seed=0 no_control       loss=0.00537
+  seed=0 no_pawn_structure loss=0.00539
+  seed=0 no_king_safety   loss=0.00539
+  seed=1 full             loss=0.00447
+  seed=1 material_only    loss=0.00325
+  seed=1 material_only_mlp loss=0.00445
+  seed=1 baseline         loss=0.09767
+  seed=1 zeroed           loss=0.00447
+  seed=1 randomized       loss=0.00449
+  seed=1 eval_zeroed      loss=0.00487
+  seed=1 eval_permuted    loss=0.00448
+  seed=1 no_occupancy     loss=0.00448
+  seed=1 no_attack        loss=0.00447
+  seed=1 no_defense       loss=0.00448
+  seed=1 no_alignment     loss=0.00444
+  seed=1 no_control       loss=0.00447
+  seed=1 no_pawn_structure loss=0.00447
+  seed=1 no_king_safety   loss=0.00434
+  seed=2 full             loss=0.00536
+  seed=2 material_only    loss=0.00421
+  seed=2 material_only_mlp loss=0.00530
+  seed=2 baseline         loss=0.05855
+  seed=2 zeroed           loss=0.00521
+  seed=2 randomized       loss=0.00529
+  seed=2 eval_zeroed      loss=0.03822
+  seed=2 eval_permuted    loss=0.00529
+  seed=2 no_occupancy     loss=0.00526
+  seed=2 no_attack        loss=0.00534
+  seed=2 no_defense       loss=0.00535
+  seed=2 no_alignment     loss=0.00529
+  seed=2 no_control       loss=0.00535
+  seed=2 no_pawn_structure loss=0.00533
+  seed=2 no_king_safety   loss=0.00538
+
+======== SUMMARY (mean ± std over seeds) ========
+  baseline         0.06343 ± 0.02619 (n=3) Δ +0.05838 [7,105 params, 2.9s train/eval]
+  eval_permuted    0.00502 ± 0.00038 (n=3) Δ -0.00003 [55,153 params, 30.2s train/eval]
+  eval_zeroed      0.02741 ± 0.01594 (n=3) Δ +0.02236 [55,153 params, 28.3s train/eval]
+  full             0.00505 ± 0.00041 (n=3) Δ +0.00000 [55,153 params, 32.5s train/eval]
+  material_only    0.00399 ± 0.00053 (n=3) Δ -0.00106 [13 params, 2.8s train/eval]
+  material_only_mlp 0.00502 ± 0.00040 (n=3) Δ -0.00003 [673 params, 3.1s train/eval]
+  no_alignment     0.00503 ± 0.00042 (n=3) Δ -0.00002 [55,153 params, 33.8s train/eval]
+  no_attack        0.00506 ± 0.00042 (n=3) Δ +0.00001 [55,153 params, 37.0s train/eval]
+  no_control       0.00506 ± 0.00042 (n=3) Δ +0.00002 [55,153 params, 30.2s train/eval]
+  no_defense       0.00508 ± 0.00042 (n=3) Δ +0.00003 [55,153 params, 28.6s train/eval]
+  no_king_safety   0.00504 ± 0.00049 (n=3) Δ -0.00001 [55,153 params, 32.7s train/eval]
+  no_occupancy     0.00504 ± 0.00040 (n=3) Δ -0.00001 [55,153 params, 34.5s train/eval]
+  no_pawn_structure 0.00507 ± 0.00042 (n=3) Δ +0.00002 [55,153 params, 31.5s train/eval]
+  randomized       0.00505 ± 0.00040 (n=3) Δ +0.00000 [55,153 params, 31.2s train/eval]
+  zeroed           0.00500 ± 0.00038 (n=3) Δ -0.00005 [55,153 params, 26.2s train/eval]
+
+wrote experiments/results/sim05_ablations.csv
+=== ALL BATCHES DONE (Tue Dec  1 10:15:02 AM CST 2026) ===
