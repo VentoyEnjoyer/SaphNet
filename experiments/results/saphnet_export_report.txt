@@ -1,6 +1,6 @@
 SaphNet export validation
 checkpoint: runs/sim02-baseline/best.pt
-export    : SaphNet/export/sn-15db97f7336a.saphnet
+export    : SaphNet/export/sn-8d35557800a7.saphnet
 
 [1] parameter completeness
     checkpoint tensors : 34 trained / 34 in model

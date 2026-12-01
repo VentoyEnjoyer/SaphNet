@@ -31,7 +31,7 @@ identical bytes, identical name.
 ```bash
 python -m SaphNet.export.validate \
     --checkpoint runs/sim02-baseline/best.pt \
-    --file SaphNet/export/sn-15db97f7336a.saphnet \
+    --file SaphNet/export/sn-8d35557800a7.saphnet \
     --report experiments/results/saphnet_export_report.txt
 ```
 
@@ -39,6 +39,20 @@ Checks parameter completeness, bitwise round-trip, a corruption battery
 (truncation, magic, versions, header/size/offset tampering, checksums),
 descriptor/architecture compatibility, inference parity against the source
 checkpoint, and byte-identical reproducibility.
+
+## Verify an artifact (no checkpoint needed)
+
+```bash
+python -m SaphNet.export.verify --file SaphNet/export/sn-8d35557800a7.saphnet
+python -m SaphNet.export.verify --file SaphNet/export/sn-8d35557800a7.saphnet \
+    --checkpoint runs/sim02-baseline/best.pt     # adds parity
+```
+
+Re-parses the file, recomputes both CRC-32s from the bytes and compares
+them with the trailer, verifies the content-addressed filename against
+SHA-256, prints the recovered architecture/pathways/provenance, and checks
+tensor finiteness. With `--checkpoint`, it additionally proves bitwise
+parameter completeness and inference parity.
 
 ## Read from Python (validation only — inference is native C++)
 
@@ -58,3 +72,7 @@ model.load_state_dict(state, strict=True)
 * The format carries the computation contract (pathway binding, mask rules,
   `sqrt`-normalized degree aggregation, residual mode), not just weights:
   parameters alone do not implement SIM's relational message passing.
+* Provenance is portable: the training dataset is identified by
+  basename + row count + sha256 prefix — never a filesystem path.
+* The reference export (SIM 1.0.0 evaluation network) is
+  `sn-8d35557800a7.saphnet`.

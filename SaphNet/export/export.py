@@ -31,6 +31,30 @@ def canonical_filename_from_digest(digest: str, length: int) -> str:
     return f"sn-{digest[:length]}.saphnet"
 
 
+def dataset_identity(path: str) -> str:
+    """A portable, verifiable identity for the training dataset.
+
+    Exported models never carry machine-specific filesystem paths. The
+    identity is the CSV's basename, its row count and a SHA-256 prefix, so a
+    consumer can recognize (or re-verify) the training data without ever
+    learning where it lived on the trainer's disk.
+    """
+    if not path:
+        return ""
+    name = os.path.basename(path)
+    if not os.path.exists(path):
+        return f"{name} (unavailable at export time)"
+    import hashlib
+
+    digest = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(chunk)
+    with open(path, "r", newline="") as fh:
+        rows = max(0, sum(1 for _ in fh) - 1)
+    return f"{name} rows={rows} sha256={digest.hexdigest()[:16]}"
+
+
 def load_checkpoint_for_export(path: str):
     """Rebuild the model from a training checkpoint.
 
@@ -118,7 +142,9 @@ def main(argv=None) -> int:
         "exporter_version": "saphnet-export 1.0.0",
         "seed": info["seed"],
         "best_val_loss": info["best_val_loss"],
-        "dataset": str(info["train_config"].get("dataset", "")),
+        # a portable identity (basename + rows + sha256 prefix), never a
+        # machine-specific absolute path
+        "dataset": dataset_identity(str(info["train_config"].get("dataset", ""))),
     }
 
     # --- resolve the destination -------------------------------------------

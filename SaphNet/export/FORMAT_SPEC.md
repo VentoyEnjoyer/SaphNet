@@ -119,7 +119,7 @@ Variable-length, parsed sequentially. Strings are `u16` length + UTF-8.
 | 25 | `total_parameters` | u64 | sum of all tensor elements |
 | 26 | `provenance_seed` | u32 | training seed of the source checkpoint |
 | 27 | `provenance_best_val` | f32 | best validation loss of the source checkpoint |
-| 28 | `provenance_dataset` | str | training dataset path |
+| 28 | `provenance_dataset` | str | **dataset identity, never a filesystem path**: `"<basename> rows=<n> sha256=<16 hex>"` (e.g. `dataset_clamped.csv rows=50489 sha256=948e92fa78d36f7e`); when the file was unavailable at export time, `"<basename> (unavailable at export time)"` |
 | 29 | `provenance_exporter` | str | exporter version |
 
 ### 4.1 Pathway entry (repeated 4×, canonical order)
@@ -244,11 +244,34 @@ itself — is excluded); `all_valid` — no mask.
 
 | offset (rel.) | size | field |
 |---|---|---|
-| 0 | 4 | `payload_crc32` — CRC-32 (zlib polynomial) of `[payload_offset, trailer_offset)` |
+| 0 | 4 | `payload_crc32` — CRC-32 of `[payload_offset, trailer_offset)` |
 | 4 | 4 | `file_crc32` — CRC-32 of all bytes `[0, trailer_offset)` |
 | 8 | 4 | `trailer_size` — must be `48` |
 | 12 | 4 | reserved `0` |
 | 16 | 24 | reserved zeros |
+
+### 8.1 Exact CRC-32 definition
+
+The checksum is the standard reflected CRC-32 (ISO-HDLC / zlib / PKZIP):
+polynomial `0xEDB88320` (reflected form of `0x04C11DB7`), init `0xFFFFFFFF`,
+input and output reflected, final XOR `0xFFFFFFFF`. It is bit-for-bit
+identical to Python's `zlib.crc32`, Linux `crc32(3)`, and C++ Boost
+`crc_32<0x04C11DB7, 0xFFFFFFFF, 0xFFFFFFFF, true, true>`. Reference
+implementation (table-free, matches the spec):
+
+```c
+uint32_t crc32_iso_hdlc(const uint8_t* data, size_t n) {
+    uint32_t crc = 0xFFFFFFFFu;
+    for (size_t i = 0; i < n; ++i) {
+        crc ^= data[i];
+        for (int b = 0; b < 8; ++b)
+            crc = (crc >> 1) ^ (0xEDB88320u & (~((crc & 1u) - 1u)));
+    }
+    return crc ^ 0xFFFFFFFFu;
+}
+// payload_crc32 = crc32_iso_hdlc(&bytes[payload_offset], trailer_offset - payload_offset);
+// file_crc32    = crc32_iso_hdlc(bytes.data(),          trailer_offset);
+```
 
 CRC-32 is cheap, dependency-free, and sufficient to detect corruption; the
 content-addressed file name (§10) provides a stronger, external digest.
@@ -300,8 +323,21 @@ where `<sha256>` is the SHA-256 of the complete file bytes. Properties:
 * **collision-safe** — 12 hex chars (48 bits) is ample for a model archive;
 * `--id-length` can extend it, and an explicit file name is always allowed.
 
-The reference export in this repository is `sn-15db97f7336a.saphnet`
-(sha256 `15db97f7336aeb451385a905885f00a1746a7693bde58afe9fb81f1748990cff`).
+The reference export in this repository is `sn-8d35557800a7.saphnet`
+(sha256 `8d35557800a79f8189225fcb710619fe52ad34102d9bcd3d114095c9325cf041`).
+
+## 10.1 Standalone verification
+
+```bash
+python -m SaphNet.export.verify --file SaphNet/export/sn-8d35557800a7.saphnet \
+    --checkpoint runs/sim02-baseline/best.pt
+```
+
+re-parses the file, recomputes both CRC-32s from the bytes and compares them
+to the trailer, verifies the content-addressed name, lists the recovered
+architecture/pathways/provenance, and (with `--checkpoint`) proves bitwise
+parameter completeness and inference parity against the source checkpoint.
+This is the command an integrator runs before trusting an artifact.
 
 ---
 
@@ -451,3 +487,10 @@ std::expected<Network, Error> Network::load(const std::string& path) {
   does not quantize (v1 is lossless float32), and does not attempt to make
   the weights alone sufficient for inference — the computation contract of
   §7 is part of the artifact.
+
+## 14. Change log
+
+* **v1.0 (this spec)** — initial format. Provisional correction made before
+  any external consumer existed: `provenance_dataset` carries a *dataset
+  identity* (basename, row count, sha256 prefix), never a filesystem path.
+  Wire layout is unaffected.

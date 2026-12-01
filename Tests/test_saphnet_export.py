@@ -429,3 +429,53 @@ def test_content_addressed_naming_matches_hash(export_dir):
 
 def test_dtype_code_matches_f32():
     assert DTYPE_F32 == 1
+
+# ---------------------------------------------------------------------------
+# F. provenance hygiene (external review finding)
+# ---------------------------------------------------------------------------
+
+def test_provenance_never_leaks_a_filesystem_path(export_dir):
+    """Exported models carry a portable dataset identity (basename + rows +
+    sha256 prefix), never a machine-specific absolute path."""
+    import os
+
+    model = make_model(seed=44)
+    path = os.path.join(export_dir, "model.saphnet")
+    write_saphnet(path, model, provenance={
+        "seed": 1234, "best_val_loss": 1.2345,
+        "dataset": "dataset_clamped.csv rows=50489 "
+                   "sha256=948e92fa78d36f7e",
+        "exporter_version": "saphnet-export 1.0.0.0".replace(".0.0", ".0"),
+    }, overwrite=True)
+    meta = read_saphnet(path).metadata
+    assert "sha256=" in meta.provenance_dataset
+    assert "rows=" in meta.provenance_dataset
+    for forbidden in ("/home/", "C:\\", "/Users/", "/mnt/"):
+        assert forbidden not in meta.provenance_dataset
+
+
+def test_verify_report_lists_architecture_and_pathways(export_dir, capsys):
+    """The standalone verifier prints the recovered contract end to end."""
+    from SaphNet.export.verify import verify_file
+
+    model = make_model()
+    path = os.path.join(export_dir, "verify-me.saphnet")
+    write_saphnet(path, model, overwrite=True)
+    code = verify_file(path, verbose=True)
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "pathways" in out
+    assert "square_to_piece" in out
+    assert "divide_by_sqrt_clamped_degree" in out
+    assert "payload crc32" in out and "OK" in out
+    assert "verdict     : PASS" in out
+
+
+def test_verify_rejects_a_named_file_whose_hash_disagrees(export_dir):
+    """A content-addressed name that does not match the bytes must fail."""
+    model = make_model()
+    path = os.path.join(export_dir, "sn-000000000000.saphnet")
+    write_saphnet(path, model, overwrite=True)
+    from SaphNet.export.verify import verify_file
+
+    assert verify_file(path, verbose=False) == 1

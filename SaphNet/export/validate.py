@@ -198,11 +198,15 @@ def main(argv=None) -> int:
     log()
 
     model, info = load_checkpoint_for_export(args.checkpoint)
+    # identical provenance construction to the export CLI, so the
+    # reproducibility check compares like with like
+    from SaphNet.export.export import dataset_identity
     provenance = {
         "exporter_version": "saphnet-export 1.0.0",
         "seed": info["seed"],
         "best_val_loss": info["best_val_loss"],
-        "dataset": str(info["train_config"].get("dataset", "")),
+        "dataset": dataset_identity(
+            str(info["train_config"].get("dataset", ""))),
     }
     log(f"[1] parameter completeness")
     log(f"    checkpoint tensors : {info['trained_tensors']} trained / "
