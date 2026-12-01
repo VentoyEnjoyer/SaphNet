@@ -119,7 +119,14 @@ def load_dataset_rows(path: str, *, target_column: str = "evaluation_white_cp",
                 stats.dropped_invalid_fen += 1
                 continue
 
-            rows.append({"fen": fen, "white_cp": white_cp, "position_key": key})
+            row = {"fen": fen, "white_cp": white_cp, "position_key": key}
+            # PGN provenance, when present, is carried through so that
+            # group-aware splits can keep whole games on one side of the
+            # boundary (see group_split_rows).
+            for col in ("event", "site", "date", "round"):
+                if col in reader.fieldnames:
+                    row[col] = (raw.get(col) or "").strip()
+            rows.append(row)
             stats.kept += 1
 
     if rows:
@@ -484,7 +491,15 @@ def build_datasets(cfg: TrainConfig, verbose: bool = True
     rows, stats = load_dataset_rows(
         cfg.dataset, target_column=cfg.target_column, fen_column=cfg.fen_column,
         dedupe=True, verbose=verbose)
-    train_rows, val_rows = split_rows(rows, cfg.val_fraction, cfg.seed)
+    if getattr(cfg, "group_split", False):
+        # Group-aware split: no game fragment straddles the boundary.
+        # Game provenance (event, site, date, round) is the default group key.
+        train_rows, val_rows = group_split_rows(rows, cfg.val_fraction, cfg.seed)
+        if verbose:
+            print("[split] group-aware split (game provenance groups; "
+                  "no group straddles train/val)")
+    else:
+        train_rows, val_rows = split_rows(rows, cfg.val_fraction, cfg.seed)
     if cfg.limit is not None:
         n_train = min(len(train_rows), cfg.limit)
         n_val = max(1, min(len(val_rows), max(1, cfg.limit // 10))
@@ -516,6 +531,7 @@ def build_datasets(cfg: TrainConfig, verbose: bool = True
         "n_val": len(val_ds),
         "val_fraction": cfg.val_fraction,
         "split_seed": cfg.seed,
+        "group_split": bool(getattr(cfg, "group_split", False)),
         "cache_mode": train_cache.mode,
         "cache_dir": cfg.cache_dir,
     }

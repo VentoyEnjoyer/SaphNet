@@ -77,6 +77,12 @@ class TrainConfig:
     limit: int | None = None          # cap positions after filtering (None = all)
     val_fraction: float = 0.1
     seed: int = 1234
+    # Off by default so existing runs reproduce exactly. On: whole groups
+    # (game provenance, or caller-provided group_fn) go to one split only —
+    # no position is within one ply of the opposite split. The audit
+    # (experiments/results/sim05_dataset_audit.txt) measured the row-wise
+    # split leaking 1.94% of val positions as 1-ply successors of train.
+    group_split: bool = False         # group-aware (game-level) split
     # Descriptor caching is OFF by default: each position is visited once per
     # epoch, so an in-memory cache buys nothing while each position costs
     # ~1.36 MB (the whole cleaned dataset would need ~62 GB).

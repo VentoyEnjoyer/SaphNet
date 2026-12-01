@@ -460,3 +460,61 @@ def test_inventory_split_smoke_run(monkeypatch, tmp_path):
     assert detail_rows  # at least one subset recorded
     # subsets must partition the val set
     assert sum(int(r["n"]) for r in detail_rows) == 120
+
+# ---------------------------------------------------------------------------
+# 8. pipeline opt-in group-aware split (leakage fix, usable in future runs)
+# ---------------------------------------------------------------------------
+
+def _provenance_csv(path: str, n_games: int = 4, per_game: int = 5) -> str:
+    """Tiny dataset with PGN provenance columns and legal FENs."""
+    import csv as _csv
+    boards = list(sample_positions(seed=42, n_positions=n_games * per_game,
+                                   max_ply=40))
+    with open(path, "w", newline="") as fh:
+        writer = _csv.writer(fh)
+        writer.writerow(["fen", "position_key", "evaluation_white_cp",
+                         "event", "site", "date", "round"])
+        for i, b in enumerate(boards):
+            fen = b.fen()
+            writer.writerow([fen, " ".join(fen.split()[:4]), (i % 7) - 3,
+                             f"game{i // per_game}", "site", "2025.01.01", "-"])
+    return path
+
+
+def test_pipeline_group_split_keeps_game_fragments_whole(tmp_path):
+    from SaphNet.pipeline.config import TrainConfig
+    from SaphNet.pipeline.dataset import build_datasets
+
+    path = _provenance_csv(str(tmp_path / "prov.csv"))
+    cfg = TrainConfig(dataset=path, group_split=True, val_fraction=0.25,
+                      seed=7, limit=None)
+    train_ds, val_ds, info = build_datasets(cfg, verbose=False)
+    assert info["group_split"] is True
+    assert len(train_ds) > 0 and len(val_ds) > 0
+    train_games = {r["event"] for r in train_ds.rows}
+    overlap = [r for r in val_ds.rows if r["event"] in train_games]
+    assert not overlap, f"{len(overlap)} val rows share a game key with train"
+
+
+def test_pipeline_default_split_unchanged(tmp_path):
+    """group_split defaults to False (historical split preserved)."""
+    from SaphNet.pipeline.config import TrainConfig
+    from SaphNet.pipeline.dataset import build_datasets, load_dataset_rows, split_rows
+
+    path = _provenance_csv(str(tmp_path / "prov2.csv"))
+    cfg = TrainConfig(dataset=path, val_fraction=0.25, seed=7, limit=None)
+    train_ds, val_ds, info = build_datasets(cfg, verbose=False)
+    assert info["group_split"] is False
+    rows, _ = load_dataset_rows(path, dedupe=True, verbose=False)
+    ref_train, ref_val = split_rows(rows, 0.25, 7)
+    assert len(train_ds) == len(ref_train)
+    assert len(val_ds) == len(ref_val)
+
+
+def test_pipeline_cli_exposes_group_split_flag():
+    from SaphNet.pipeline.cli import build_parser
+    args = build_parser().parse_args(
+        ["train", "--group-split", "--dataset", "x.csv", "--epochs", "1"])
+    assert args.group_split is True
+    args = build_parser().parse_args(["train", "--dataset", "x.csv"])
+    assert args.group_split is False

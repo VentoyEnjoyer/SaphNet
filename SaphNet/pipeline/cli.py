@@ -36,6 +36,11 @@ def _add_training_args(parser: argparse.ArgumentParser) -> None:
     g.add_argument("--seed", type=int, default=TrainConfig.seed,
                    help="seed controlling the train/validation split and any "
                         f"data ordering (default: {TrainConfig.seed})")
+    g.add_argument("--group-split", action="store_true",
+                   help="group-aware split: whole game-provenance groups go "
+                        "to one split only, so no validation position is "
+                        "within one ply of a training position (default: off, "
+                        "the row-wise split used by SIM-0.3/0.4)")
 
     g = parser.add_argument_group("model")
     g.add_argument("--relationship-dim", type=int,
@@ -208,6 +213,7 @@ def main(argv: list[str] | None = None) -> int:
             dataset=args.dataset, target_column=args.target_column,
             fen_column=args.fen_column, limit=args.limit,
             val_fraction=args.val_fraction, seed=args.seed,
+            group_split=args.group_split,
             use_cache=args.use_cache, cache_dir=args.cache_dir,
             cache_max_entries=args.cache_max_entries,
             epochs=args.epochs, batch_size=args.batch_size, lr=args.lr,
