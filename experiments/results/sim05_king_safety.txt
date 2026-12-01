@@ -1,0 +1,50 @@
+SIM-0.5 relationship ablations: target=king_safety seeds=[0, 1, 2] on cuda
+architecture: unmodified SIM-0.2 (hidden_dim=48, 2 blocks)
+  seed=0 full             loss=0.01978
+  seed=0 zeroed           loss=0.01934
+  seed=0 randomized       loss=0.01931
+  seed=0 baseline         loss=0.22100
+  seed=0 no_occupancy     loss=0.01929
+  seed=0 no_attack        loss=0.01950
+  seed=0 no_defense       loss=0.01980
+  seed=0 no_alignment     loss=0.01930
+  seed=0 no_control       loss=0.01944
+  seed=0 no_pawn_structure loss=0.01931
+  seed=0 no_king_safety   loss=0.01929
+  seed=1 full             loss=0.03797
+  seed=1 zeroed           loss=0.03862
+  seed=1 randomized       loss=0.03862
+  seed=1 baseline         loss=0.10355
+  seed=1 no_occupancy     loss=0.03773
+  seed=1 no_attack        loss=0.03862
+  seed=1 no_defense       loss=0.03692
+  seed=1 no_alignment     loss=0.03864
+  seed=1 no_control       loss=0.03862
+  seed=1 no_pawn_structure loss=0.03680
+  seed=1 no_king_safety   loss=0.03641
+  seed=2 full             loss=0.05455
+  seed=2 zeroed           loss=0.05455
+  seed=2 randomized       loss=0.05455
+  seed=2 baseline         loss=0.16969
+  seed=2 no_occupancy     loss=0.05254
+  seed=2 no_attack        loss=0.05219
+  seed=2 no_defense       loss=0.05224
+  seed=2 no_alignment     loss=0.05459
+  seed=2 no_control       loss=0.05282
+  seed=2 no_pawn_structure loss=0.05255
+  seed=2 no_king_safety   loss=0.05429
+
+======== SUMMARY (mean ± std over seeds) ========
+  baseline         0.16475 ± 0.04807 (n=3) Δ +0.12731
+  full             0.03743 ± 0.01420 (n=3) Δ +0.00000
+  no_alignment     0.03751 ± 0.01443 (n=3) Δ +0.00008
+  no_attack        0.03677 ± 0.01341 (n=3) Δ -0.00066
+  no_control       0.03696 ± 0.01368 (n=3) Δ -0.00047
+  no_defense       0.03632 ± 0.01325 (n=3) Δ -0.00111
+  no_king_safety   0.03666 ± 0.01429 (n=3) Δ -0.00077
+  no_occupancy     0.03652 ± 0.01360 (n=3) Δ -0.00091
+  no_pawn_structure 0.03622 ± 0.01358 (n=3) Δ -0.00121
+  randomized       0.03749 ± 0.01441 (n=3) Δ +0.00006
+  zeroed           0.03750 ± 0.01439 (n=3) Δ +0.00007
+
+wrote experiments/results/sim05_ablations.csv
