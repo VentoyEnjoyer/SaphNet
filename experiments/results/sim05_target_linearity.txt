@@ -1,0 +1,20 @@
+SIM-0.5 target linearity — how much of each target is linearly
+decodable from the pooled descriptor channels (closed-form ridge,
+ holdout = last 100 positions)
+positions: 400
+
+target                 R²@1      R²@10     R²@100    within-inv R²
+king_safety          -0.453     -0.110      0.020            0.795
+tactical             -0.340      0.013      0.206            0.850
+coordination         -0.289      0.006      0.091            0.849
+attack                0.171      0.287      0.171            0.892
+defense               0.809      0.827      0.789            0.957
+
+reading: holdout R² > 0 means a linear readout over the existing
+descriptor channels reconstructs the target on unseen positions
+(circularity — no relational machinery needed). The ranking IS
+alpha-sensitive: a high R² at small alpha means broad-but-weak
+linear structure spread over many channels; survival at large
+alpha means narrow-but-strong mass-univariate structure.
+within-inventory R² is the composition-only oracle (exact piece
+inventory -> target).

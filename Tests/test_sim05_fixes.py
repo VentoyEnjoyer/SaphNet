@@ -615,3 +615,68 @@ def test_per_group_permuted_eval_keeps_other_channels_attached():
     # every permuted prediction equals SOME position's unpermuted pawn sum
     for v in perm_p.flatten().tolist():
         assert any(abs(v - r) < 1e-6 for r in ref_p.flatten().tolist())
+
+
+# ---------------------------------------------------------------------------
+# 10. per-seed paired-difference analysis
+# ---------------------------------------------------------------------------
+
+def test_paired_diffs_pairs_by_seed():
+    from experiments.analyze_sim05_fixes import fmt_paired, paired_diffs
+
+    rows = []
+    for seed, (full, arm) in enumerate([(0.10, 0.12), (0.20, 0.18),
+                                        (0.30, 0.33)]):
+        rows.append({"target": "t", "seed": str(seed), "arm": "full",
+                     "loss": full})
+        rows.append({"target": "t", "seed": str(seed), "arm": "zeroed",
+                     "loss": arm})
+    diffs = paired_diffs(rows, "t", "zeroed")
+    assert len(diffs) == 3
+    assert abs(diffs[0] - 0.02) < 1e-9
+    assert abs(diffs[1] + 0.02) < 1e-9     # seed 1 goes the other way
+    assert abs(diffs[2] - 0.03) < 1e-9
+    out = fmt_paired(diffs)
+    assert out.startswith("\u0394\u0304 +0.01000")
+    assert "[mixed signs]" in out          # mixed signs must be flagged
+    # a consistent effect reports a single sign
+    assert "[consistent +]" in fmt_paired([0.01, 0.02, 0.03])
+    assert "[consistent -]" in fmt_paired([-0.01, -0.02, -0.03])
+    # no reference rows -> no diffs
+    assert paired_diffs(rows, "t", "material_only") == []
+
+
+def test_paired_diffs_ignores_other_targets_and_arms():
+    from experiments.analyze_sim05_fixes import paired_diffs
+
+    rows = [{"target": "t", "seed": "0", "arm": "full", "loss": 1.0},
+            {"target": "t", "seed": "0", "arm": "zeroed", "loss": 1.1},
+            {"target": "other", "seed": "0", "arm": "full", "loss": 5.0}]
+    diffs = paired_diffs(rows, "t", "zeroed")
+    assert len(diffs) == 1 and abs(diffs[0] - 0.1) < 1e-9
+
+
+# ---------------------------------------------------------------------------
+# 11. target-linearity (circularity) probe
+# ---------------------------------------------------------------------------
+
+def test_pooled_features_match_the_linear_probe_dimension():
+    from experiments.exp_target_linearity import pooled_features
+    from experiments.sim03_harness import PositionRecord
+    from SaphNet.chess.dataset import sample_positions
+
+    board = next(iter(sample_positions(seed=1, n_positions=1, max_ply=5)))
+    feats = pooled_features(PositionRecord(board, with_target=False))
+    assert feats.shape == (37 * (64 + 64 + 32 + 32),)
+
+
+def test_ridge_r2_perfect_on_noise_free_linear_target():
+    import numpy as np
+
+    from experiments.exp_target_linearity import ridge_r2
+
+    rng = np.random.default_rng(0)
+    X = rng.random((50, 5))
+    y = X @ np.array([1.0, -2.0, 0.5, 0.0, 3.0]) + 0.25
+    r2 = ridge_r2(X, y, alpha=1e-8)
+    assert r2 > 0.999
