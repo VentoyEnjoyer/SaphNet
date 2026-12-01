@@ -58,6 +58,37 @@ def fmt(vals: list[float]) -> str:
     return f"{mean:.5f} ± {statistics.pstdev(vals):.5f}"
 
 
+def paired_diffs(rows: list[dict], target: str, arm: str,
+                 ref_arm: str = "full") -> list[float]:
+    """Per-seed paired differences Δ_i = L(arm, i) − L(ref, i).
+
+    Pairing by seed removes seed-to-seed variation from the comparison: a
+    consistent intervention shows all-same-sign Δ_i, while a seed-specific
+    optimization effect shows sign changes.
+    """
+    ref = {r["seed"]: float(r["loss"]) for r in rows
+           if r["target"] == target and r["arm"] == ref_arm}
+    out = []
+    for r in rows:
+        if r["target"] == target and r["arm"] == arm and r["seed"] in ref:
+            out.append(float(r["loss"]) - ref[r["seed"]])
+    return out
+
+
+def fmt_paired(diffs: list[float]) -> str:
+    if not diffs:
+        return "--"
+    mean = statistics.mean(diffs)
+    sd = statistics.pstdev(diffs) if len(diffs) > 1 else 0.0
+    if all(d > 0 for d in diffs):
+        verdict = "consistent +"
+    elif all(d < 0 for d in diffs):
+        verdict = "consistent -"
+    else:
+        verdict = "mixed signs"
+    return f"Δ̄ {mean:+.5f} ± {sd:.5f} [{verdict}] (n={len(diffs)})"
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--csv", default=RESULTS_FILE)
@@ -91,6 +122,12 @@ def main() -> None:
                 line += f"  Δ {delta:+.5f} ({rel:+.1%})"
             line += f"  [{params:,} params, {cost:.1f}s]"
             print(line)
+        # per-seed paired differences vs the full arm (same seeds)
+        paired_arms = [a for a in arms if a != "full"]
+        for arm in paired_arms:
+            diffs = paired_diffs(rows, target, arm)
+            if diffs:
+                print(f"    paired {arm:28s} {fmt_paired(diffs)}")
         print()
 
     try:
